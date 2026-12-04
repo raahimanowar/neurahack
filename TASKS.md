@@ -81,16 +81,16 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Accept: NFC/chandrabindu-insensitive alias match (বেড়িবাধ = বেড়িবাঁধ); RPT-1010 and RPT-1020 detected `bn_latn`; bare "Mirpur" → `needs_review`; RPT-B-0005/0007/0009 → DMA-DHN-003 via landmark/text
   - Check (human): `make test K=nlp`: alias, `bn_latn` and bare-"Mirpur" cases pass; read the printed mapping for RPT-B-0005/0007/0009
   - Review: [r] A-05 · app/nlp/{normalize,banglish,gazetteer}.py + tests/test_nlp.py · T1 24 passed · T2 35 passed · T3 all 15 pack reports mapped (B-0005/0007/0009 → DHN-003 via landmark), 3 language labels corrected · T4 empty/emoji/5000-char/unknown place → flagged, no crash · run with uv/Python 3.12 · approved 2025-12-04 by j-amil-l
-- [r] **A-06** · Normalization — `app/ingest/normalize.py`
+- [x] **A-06** (commit pending, by owner) · Normalization — `app/ingest/normalize.py`
   - Deps: A-04, A-05 · Ref: ARCH §5.2; CTX §12.5
   - Accept: pipe flags → arrays; `"null"` → None; Scenario C overlay → `dma_status` + `sensor_feed` only (no metric rows); `ground_truth_tag` → `metrics_eval` only
   - Check (human): `make test K=normalize` · confirm a Scenario C overlay created 0 `dma_metric` rows
-  - Review: [r] A-06 · app/ingest/normalize.py (typed records by target table for all 12 entities) + ingest_file wiring (gazetteer from DB landmark table, else CSV) + tests/test_normalize.py · pipe flags → lists, "null"/empty → None, unparseable numbers kept raw for A-07, Scenario C → dma_status 2 + sensor_feed 3 + 0 dma_metric, ground_truth_tag → metrics_eval only (5 sample + A 1 + D 2), reports re-labelled + DMA-resolved · T1 17 passed · T2 90 passed · T3 SKIP make test; substitute: all 18 pack files through ingest_file, 0 metric rows written · T4 malformed C JSON + bad report CSV → no crash, values kept for A-07; fixed misleading relabel warning on empty text · uv/Python 3.12
-- [ ] **A-07** · Validation + rejects — `app/ingest/validate.py`
+  - Review: [r] A-06 · app/ingest/normalize.py (typed records by target table for all 12 entities) + ingest_file wiring (gazetteer from DB landmark table, else CSV) + tests/test_normalize.py · pipe flags → lists, "null"/empty → None, unparseable numbers kept raw for A-07, Scenario C → dma_status 2 + sensor_feed 3 + 0 dma_metric, ground_truth_tag → metrics_eval only (5 sample + A 1 + D 2), reports re-labelled + DMA-resolved · T1 17 passed · T2 90 passed · T3 SKIP make test; substitute: all 18 pack files through ingest_file, 0 metric rows written · T4 malformed C JSON + bad report CSV → no crash, values kept for A-07; fixed misleading relabel warning on empty text · uv/Python 3.12 · approved 2025-12-04 by j-amil-l
+- [r] **A-07** · Validation + rejects — `app/ingest/validate.py`
   - Deps: A-06 · Ref: ARCH §5.4; CTX §12.6
   - Accept: `invalid_ingest.csv` → 0 accepted, 6 rejected with codes `schema:metered_consumption_kl:minimum`, `invalid_timestamp`, `unknown_dma`, `unknown_flag`, `not_numeric`, `missing_required:dma_id`; `ingest_run` + `ingest_reject` rows; WARN log per reject; metric `ingest_rows_total` incremented
   - Check (human): `make test K=invalid`: 6 rejects with the 6 expected codes · `make logs \| grep ingest.row_rejected` shows 6 WARN lines
-  - Review: —
+  - Review: [r] A-07 · app/ingest/validate.py (ordered checks: missing_required → not_numeric → invalid_timestamp → unknown_flag → Data_Pack JSON schema → unknown_dma; PII redaction) + ingest_file: ingest_reject rows, WARN ingest.row_rejected per reject, ingest_rows_total hook · invalid_ingest.csv → 0 accepted, 6 rejected with the 6 expected codes · all 17 good pack files → 0 rejects · T1 27 passed · T2 114 passed · T3 SKIP make logs; substitute: 6 WARN JSON lines + 6 ingest_reject rows printed · T4 bad channel/lat/ts/text, bad severity/feed_status/WO type, bad Scenario C sensor, phone number in a rejected row → coded rejects, raw redacted · uv/Python 3.12 + jsonschema 4.23
 - [ ] **A-08** · Upsert / idempotency policy — `app/ingest/upsert.py`
   - Deps: A-07 · Ref: ARCH §5.3
   - Accept: same file twice → second run all `unchanged`, 0 rejects; conflicting single-key row → `conflicting_duplicate`; in-file duplicate → `duplicate_key`
@@ -323,5 +323,6 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ## Decisions
 <!-- Append decisions made during the build that aren't in the docs yet: - <time> · <decision> · <who> -->
+- 2025-12-04 · A-07: valid rows still aren't stored (accepted = 0) until A-08; `ingest_rows_total` is incremented only when B-02's `app.metrics` is importable. Phone redaction covers Bangladeshi mobiles and '+'-prefixed numbers only, so dates and IDs stay readable in reject messages · A
 - 2025-12-04 · A-04: until B-02's `app/logging.py` is in `main`, ingest logs via stdlib `logging.getLogger('app.ingest')` with `extra={'event': ...}`; switch to `get_logger` after S0. `app/ingest/loaders.py::data_pack_dir()` reads `DATA_PACK_DIR` directly; unify with B's `app/config.py` after S0 · A
 - 2025-12-04 · A-05: `language_detected` can also be `mixed` (Bangla script + 2 or more Latin words), matching the schema's own enum; ARCH §5.2 listed only bn / bn_latn / en. Ambiguous stems ("mirpur", "মিরপুর") are derived automatically from the gazetteer, not hard-coded · A
