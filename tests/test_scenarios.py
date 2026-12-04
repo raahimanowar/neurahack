@@ -14,6 +14,8 @@ Acceptance:
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
 from app.fusion.ranker import canonical_snapshot
@@ -212,3 +214,137 @@ def test_scenario_d_gives_mdp_multi_cause(seeded):
     replay("d", seeded, recompute=True)
     mdp = {a.dma_id: a for a in engine.current().items}["DMA-MDP-007"]
     assert "multi_cause" in mdp.pattern
+
+
+def test_scenario_d_alone_with_the_12_02_row_is_not_multi_cause(seeded):
+    """ARCH §16.2: the 12-02 row alone is a leak onset, not a multi-cause.
+
+    Scenario D carries two rows: 12-02 (``physical_leak_onset``) and 12-03
+    (``heat_demand_surge``). Only the second one turns MDP-007 into ``multi_cause``,
+    so the pattern must be absent while 12-02 is the newest observation.
+    """
+    import csv
+    import tempfile
+    from pathlib import Path
+
+    import app.engine as engine
+    from app.clock import advance_to
+    from app.ingest import ingest_file
+    from app.ingest.loaders import data_pack_dir
+
+    overlay = data_pack_dir() / "scenarios" / "scenario_d_combined_stress" / "dma_metrics_overlay.csv"
+    rows = list(csv.DictReader(overlay.open(encoding="utf-8")))
+    only_1202 = [r for r in rows if r["ts"].startswith("2025-12-02")]
+    assert len(only_1202) == 1, "expected exactly one 12-02 row in the overlay"
+
+    path = Path(tempfile.mkdtemp()) / "only_1202.csv"
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerow(only_1202[0])
+    r = ingest_file(path, "upload", conn=seeded)
+    assert r.accepted == 1 and r.rejected == 0, r
+
+    advance_to(datetime(2025, 12, 2, 0, 0, tzinfo=timezone.utc), seeded)
+    engine.recompute("scenario_d_1202_only", conn=seeded)
+
+    mdp = {a.dma_id: a for a in engine.current().items}["DMA-MDP-007"]
+    assert "multi_cause" not in mdp.pattern, "12-02 alone must not be multi-cause"
+    assert "F7" not in mdp.fusion_trace
+
+
+# --------------------------------------------------------------------------- scenario C detail
+def test_scenario_c_caps_the_confidence_and_freezes_the_evidence(seeded):
+    """ARCH §16.2: GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, evidence frozen at last_live_at."""
+    import app.engine as engine
+
+    replay("c", seeded, recompute=True)
+    items = {a.dma_id: a for a in [*engine.current().items, *engine.current().unranked]}
+
+    gul = items["DMA-GUL-014"]
+    assert gul.confidence <= 0.5, f"GUL-014 confidence {gul.confidence} is not capped at 0.5"
+    assert gul.evidence_frozen_at is not None, "the evidence must be frozen under a stale feed"
+
+    mdp = items["DMA-MDP-007"]
+    assert mdp.confidence <= 0.35, f"MDP-007 confidence {mdp.confidence} is not capped at 0.35"
+    assert mdp.evidence_frozen_at is not None
+
+
+def test_scenario_c_degrades_the_temporal_factor(seeded):
+    """ARCH §16.2: the temporal factor is ``degraded`` when the feed goes stale."""
+    import app.engine as engine
+
+    replay("c", seeded, recompute=True)
+    items = {a.dma_id: a for a in [*engine.current().items, *engine.current().unranked]}
+    for dma_id in ("DMA-GUL-014", "DMA-MDP-007"):
+        factor = items[dma_id].factors["temporal"]
+        assert factor.status == "degraded", f"{dma_id} temporal factor is {factor.status}"
+        assert "F5" in items[dma_id].fusion_trace
+
+
+def test_scenario_c_does_not_change_the_metric_timestamps(seeded):
+    """ARCH §16.2: scenario C keeps the original metric ``ts``."""
+    before = seeded.execute(
+        "SELECT dma_id, ts FROM dma_metric ORDER BY dma_id, ts").fetchall()
+    replay("c", seeded, recompute=True)
+    after = seeded.execute(
+        "SELECT dma_id, ts FROM dma_metric ORDER BY dma_id, ts").fetchall()
+    assert after == before
+
+
+# --------------------------------------------------------------------------- dedup
+def test_scenario_b_dedups_to_six_unique_reports(seeded):
+    """ARCH §16.2 / §6.6: the report flood dedups to 6 unique messages at 0.8."""
+    from app.obs.view import build_view
+    from app.roles.reports import cluster_view
+
+    replay("b", seeded, recompute=True)
+    from app.clock import as_of
+
+    view = build_view(seeded, as_of(seeded))
+    clusters = cluster_view(view, threshold=0.8)
+    assert clusters["DMA-DHN-003"].unique == 6
+
+
+def test_the_dedup_threshold_is_sensitive(seeded):
+    """The dedup threshold is a real knob: tighter similarity → more unique clusters."""
+    from app.clock import as_of
+    from app.obs.view import build_view
+    from app.roles.reports import cluster_view
+
+    replay("b", seeded, recompute=True)
+    view = build_view(seeded, as_of(seeded))
+    counts = {t: cluster_view(view, threshold=t)["DMA-DHN-003"].unique
+              for t in (0.5, 0.6, 0.7, 0.8, 0.9)}
+    assert counts[0.5] == 3, counts
+    assert counts[0.6] == 4, counts
+    assert counts[0.7] == counts[0.8] == counts[0.9] == 6, counts
+    assert counts[0.5] <= counts[0.6] <= counts[0.8], "unique count must not decrease with threshold"
+
+
+# --------------------------------------------------------------------------- scenario E detail
+def test_scenario_e_records_the_resolution_in_the_audit(seeded):
+    """ARCH §16.2: the closure is recorded with its resolution code."""
+    replay("e", seeded, recompute=False)
+    row = seeded.execute(
+        "SELECT resolution_code, note FROM case_audit WHERE case_id = 'CASE-WO-8831' "
+        "ORDER BY id DESC LIMIT 1").fetchone()
+    assert row is not None
+    resolution, note = row
+    assert resolution == "leak_repaired", f"unexpected resolution {resolution}"
+    assert note and "leak" in note.lower()
+
+
+def test_scenario_e_drops_the_gul_priority_by_about_85_percent(seeded):
+    """ARCH §16.2 / §16.1: GUL-014's priority falls by ≈ 85 % after the repair."""
+    import app.engine as engine
+
+    before = {a.dma_id: a for a in engine.recompute("before", conn=seeded).items}
+    before_prio = before["DMA-GUL-014"].priority
+
+    replay("e", seeded, recompute=True)
+    after = {a.dma_id: a for a in engine.current().items}
+    after_prio = after["DMA-GUL-014"].priority
+
+    drop = 1 - after_prio / before_prio
+    assert 0.80 <= drop <= 0.90, f"expected an ≈85 % drop, measured {drop:.1%}"

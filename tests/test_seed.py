@@ -101,6 +101,10 @@ def test_reset_returns_to_identical_canonical_state(tmp_db, data_dir):
     import app.clock as clock
 
     seed_if_empty(tmp_db)
+    # The canonical state is the *booted* state: the seed plus the first recompute, which
+    # is exactly what the app does on startup and what reset() returns to. The recompute
+    # copies the engine's recommended next step onto the open cases that have none.
+    engine.recompute("boot", conn=tmp_db)
     fresh = _dump(tmp_db)
     # change everything: scenarios B/C/E, a clock jump, a case closure, an upload
     for rel, src in [("scenario_b_report_flood/citizen_reports_burst.csv", "scenario_b"),
