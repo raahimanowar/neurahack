@@ -59,11 +59,11 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Accept: all tables from ARCH §9 (incl. `system_state`, `case`, `case_audit`), WAL + `foreign_keys` + `busy_timeout`; schema applies twice without error
   - Check (human): `make test K=schema` (schema applies twice, all ARCH §9 tables exist) · skim `schema.sql` against ARCH §9
   - Review: —
-- [~] **A-02** · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
+- [r] **A-02** · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
   - Deps: — · Ref: ARCH §6.1, §6.7, §8, §10; PLAN §3.3
   - Accept: every model in PLAN §3.3 with the ARCH field names; `FusedAssessment` has no `auto_dispatch` field; imports cleanly
   - Check (human): read `contracts.py` next to PLAN §3.3: no `auto_dispatch`, `alert_banglish` is Optional, `IngestResult` has `unchanged` · `make test K=contracts`
-  - Review: —
+  - Review: [r] A-02 · contracts.py (15 models, extra fields forbidden, UTC-aware timestamps, bounded scores) + tests/test_contracts.py · T1 11 passed · T2 11 passed · T3 import/no auto_dispatch/alert_banglish optional/unchanged OK · T4 auto_dispatch + bad role rejected · range 1777ed7..working tree (uncommitted) · tests run with uv/Python 3.12 (Docker not usable yet) · B to review at S0
 - [ ] **A-03** · Test harness — `tests/conftest.py` (shared)
   - Deps: A-01 · Ref: ARCH §16.2
   - Accept: fixtures `tmp_db`, `seeded_db` (after A-10), `client` (FastAPI TestClient); `pytest -q` runs (0 tests ok)
@@ -318,6 +318,7 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ## Contract log
 <!-- Append: - <time> · CONTRACT: <change> · by A/B · acked by the other: yes/no -->
+- 2025-12-04 · CONTRACT (A-02 draft): beyond PLAN §3.3 adds `SeriesPoint`, `TransitionRequest`, `FeedState`, `CrewCapacity`, and on `FusedAssessment` the additive fields `human_decides` (DESIGN case card) and `crew_note` ("waiting: no crew available") · by A · acked by B: pending (S0 review)
 
 ## Decisions
 <!-- Append decisions made during the build that aren't in the docs yet: - <time> · <decision> · <who> -->
