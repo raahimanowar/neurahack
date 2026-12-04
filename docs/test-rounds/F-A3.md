@@ -60,6 +60,6 @@ The working tree (tracked + new files, 136 files, no `__pycache__`) was copied i
 5. Live Docker checks still pending (docker group permission on this machine).
 
 ## Sign-off
-- [ ] Owner re-ran the E2E check and agrees with the results above
+- [x] Owner re-ran the E2E check and agrees with the results above
 
-Signed off: _________________ (name, time)
+Signed off: j-amil-l, 2025-12-04 (startup wiring and queue route pending on Track B)
