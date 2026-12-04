@@ -18,8 +18,10 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from app import config, metrics  # noqa: F401 - metrics are registered on import
 from app.clock import as_of
 from app.logging import get_logger
+from app.routes import cases as cases_routes
 from app.routes import dma as dma_routes
 from app.routes import health as health_routes
+from app.routes import ingest as ingest_routes
 from app.routes import map as map_routes
 from app.routes import queue as queue_routes
 from app.routes import system as system_routes
@@ -79,6 +81,8 @@ def on_startup() -> None:
 
 
 app.include_router(health_routes.router)
+app.include_router(cases_routes.router, prefix="/api/v1")
+app.include_router(ingest_routes.router, prefix="/api/v1")
 app.include_router(queue_routes.router, prefix="/api/v1")
 app.include_router(dma_routes.router, prefix="/api/v1")
 app.include_router(map_routes.router, prefix="/api/v1")
