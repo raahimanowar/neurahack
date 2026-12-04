@@ -184,13 +184,29 @@ class IngestResult(Contract):
 
 
 class ReplayResult(Contract):
-    """Result of replay() for one scenario (ARCHITECTURE.md §3.5)."""
+    """Result of replay() for one scenario (ARCHITECTURE.md §3.5).
+
+    One shared contract for both tracks: A-21's :func:`app.ingest.scenarios.replay`
+    builds it and B-11's route serialises it, so there is a single shape in the API.
+    ``as_of_before``/``as_of_after`` record the clock move (the clock only moves forward);
+    ``unchanged_only`` is True when the replay changed nothing (the idempotent case).
+    """
 
     scenario: ScenarioId
     files: list[IngestResult] = Field(default_factory=list)
-    as_of_before: AwareDatetime
-    as_of_after: AwareDatetime
-    unchanged_only: bool  # True when re-applying an already applied scenario
+    as_of_before: AwareDatetime | None = None
+    as_of_after: AwareDatetime | None = None
+    unchanged_only: bool = False  # True when re-applying an already applied scenario
+    clock_advanced: bool = False
+    accepted: int = Field(default=0, ge=0)
+    unchanged: int = Field(default=0, ge=0)
+    rejected: int = Field(default=0, ge=0)
+    warnings: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
 
 
 # ---------------------------------------------------------------------------

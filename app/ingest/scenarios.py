@@ -31,11 +31,11 @@ upsert path, which calls B-05's ``sync_work_order`` — that is what closes
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from app.contracts import IngestResult
+from app.contracts import IngestResult, ReplayResult
 from app.ingest import ingest_file
 from app.ingest.loaders import data_pack_dir
 from app.logging import get_logger
@@ -52,7 +52,6 @@ class Scenario:
     as_of: str                     # the clock target (ARCH §3.5 table)
     files: tuple[str, ...]         # files ingested, in order
     note: str = ""
-
 
 SCENARIOS: dict[str, Scenario] = {
     "a": Scenario("a", "scenario_a_billing_spike", "2025-12-02T00:00:00Z",
@@ -73,33 +72,6 @@ SCENARIOS: dict[str, Scenario] = {
 }
 
 
-@dataclass
-class ReplayResult:
-    """What one replay did (returned by the route and the CLI)."""
-
-    scenario: str
-    as_of: str
-    clock_advanced: bool = False
-    files: list[str] = field(default_factory=list)
-    accepted: int = 0
-    unchanged: int = 0
-    rejected: int = 0
-    warnings: list[str] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return not self.errors
-
-    def as_dict(self) -> dict:
-        return {
-            "scenario": self.scenario, "as_of": self.as_of, "clock_advanced": self.clock_advanced,
-            "files": self.files, "accepted": self.accepted, "unchanged": self.unchanged,
-            "rejected": self.rejected, "warnings": self.warnings, "errors": self.errors,
-            "ok": self.ok,
-        }
-
-
 def scenario_dir(key: str) -> Path:
     """The scenario's folder inside the Data_Pack."""
     s = SCENARIOS[key]
@@ -110,6 +82,13 @@ def list_scenarios() -> list[dict]:
     """The scenario catalogue (for the API and the UI)."""
     return [{"key": k, "folder": s.folder, "as_of": s.as_of, "files": list(s.files), "note": s.note}
             for k, s in SCENARIOS.items()]
+
+
+def _clock_now(conn: sqlite3.Connection) -> datetime:
+    """The current simulated time (the same clock the engine reads)."""
+    from app.clock import as_of
+
+    return as_of(conn)
 
 
 def _advance_clock(conn: sqlite3.Connection, target: str) -> bool:
@@ -141,8 +120,9 @@ def replay(key: str, conn: sqlite3.Connection | None = None, *, recompute: bool 
 
         conn = connect()
         init_db(conn)
-    result = ReplayResult(scenario=s.key, as_of=s.as_of)
+    result = ReplayResult(scenario=s.key)
     try:
+        result.as_of_before = _clock_now(conn)
         conn.execute("SAVEPOINT scenario_replay")
         try:
             for name in s.files:
@@ -151,7 +131,7 @@ def replay(key: str, conn: sqlite3.Connection | None = None, *, recompute: bool 
                     result.errors.append(f"{name}: missing in {s.folder}")
                     continue
                 r: IngestResult = ingest_file(path, f"scenario_{s.key}", conn=conn)
-                result.files.append(r.file)
+                result.files.append(r)
                 result.accepted += r.accepted
                 result.unchanged += r.unchanged
                 result.rejected += r.rejected
@@ -159,6 +139,8 @@ def replay(key: str, conn: sqlite3.Connection | None = None, *, recompute: bool 
                 if r.error:
                     result.errors.append(f"{name}: {r.error}")
             result.clock_advanced = _advance_clock(conn, s.as_of)
+            result.as_of_after = _clock_now(conn)
+            result.unchanged_only = (result.accepted == 0 and result.unchanged > 0)
             conn.execute("RELEASE scenario_replay")
         except Exception as e:
             conn.execute("ROLLBACK TO scenario_replay")
