@@ -3,3 +3,6 @@ __MACOSX/
 .env
 *.db
 loadtest/results/
+**/__pycache__/
+*.pyc
+.pytest_cache/
