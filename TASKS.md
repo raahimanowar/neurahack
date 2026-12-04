@@ -34,7 +34,7 @@ Each feature's round runs after its last task is `[x]`. Status uses the same mar
 |---------|-------|-------|--------------------------------------------|-------|
 | **F-A1** Data foundation | A | A-01 – A-03 | schema applies, contracts import, `make test` runs | [x] signed off 2025-12-04 by j-amil-l · report `docs/test-rounds/F-A1.md` · live checks rerun after B-01 reaches `main` |
 | **F-A2** Ingest | A | A-04 – A-08 | ingest every sample file; `invalid_ingest.csv` → 6 coded rejects; the same file twice → all `unchanged` | [x] signed off 2025-12-04 by j-amil-l · report `docs/test-rounds/F-A2.md` · live checks rerun after B-01 reaches `main` |
-| **F-A3** Seed, baseline, observation | A | A-09 – A-11 | fresh boot seeds samples + 28d baseline + 4 cases + 2 DMA polygons; newest-obs view correct for GUL, DHN, MDP | [ ] |
+| **F-A3** Seed, baseline, observation | A | A-09 – A-11 | fresh boot seeds samples + 28d baseline + 4 cases + 2 DMA polygons; newest-obs view correct for GUL, DHN, MDP | [r] report `docs/test-rounds/F-A3.md` · boot sequence run by hand until B wires startup |
 | **F-A4** Intelligence core | A | A-12 – A-14 | real snapshot with temporal + reports factors; GUL ≈ +18%; Scenario B dedup = 6 measured and recorded | [ ] |
 | **F-A5** Full intelligence | A | A-15 – A-20 | all 4 roles in factors; `eval.calibration` matches ARCH §6.6; fallback + role-down; EN/BN alerts | [ ] |
 | **F-A6** Scenarios | A | A-21 | `reset → B → C` and `reset → C → B` equal hashes; E closes CASE-WO-8831; D `multi_cause` at 12-03; A artifact | [ ] |
