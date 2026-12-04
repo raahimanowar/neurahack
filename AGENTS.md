@@ -37,7 +37,7 @@ Before reading code, planning, or making any change:
 - **`Data_Pack/` is immutable.** Never edit, clean or move files under it. It is mounted read-only at `/data_pack` in Docker. Handle quirks in `app/ingest/normalize.py`.
 - **Original sample rows stay unchanged.** Generated rows have `source='generated'`, scenario rows `source='scenario_<x>'`.
 - **Safe wording everywhere** (UI, API strings, logs, docs): "suspected loss", "needs verification", "unusual pattern", "review required". Banned: "confirmed leak", "theft", "illegal", "fraud", "culprit".
-- **Explanations cite evidence fields only.** Templates (EN/BN) fill from `evidence`. Never invent readings. Any free text must be labelled "generic guidance".
+- **Explanations cite evidence fields only.** Templates (EN / BN / Banglish) fill from `evidence`. Never invent readings. Any free text must be labelled "generic guidance".
 
 ---
 
@@ -59,8 +59,8 @@ Before reading code, planning, or making any change:
 
 ## 3. Architecture rules
 
-### Layout (keep it; see ARCHITECTURE.md §14)
-`app/{ingest,gen,nlp,roles,fusion,cases,routes,db}`, `web/`, `tests/`, `eval/`, `loadtest/`, `ops/`, `docs/`.
+### Layout (keep it; see ARCHITECTURE.md §15)
+`app/{db,ingest,gen,obs,nlp,roles,fusion,cases,routes}`, `web/`, `scripts/`, `tests/`, `eval/`, `loadtest/`, `ops/`, `docs/`.
 
 ### Clock
 - Never use `datetime.now()` / `time.time()` for domain logic. Use `app.clock.as_of()` (env `AS_OF`, default `2025-12-01T18:00:00Z`).
@@ -76,21 +76,22 @@ Before reading code, planning, or making any change:
 ### Ingest
 - Every entry point (upload, replay, CLI, seed) goes through the single `ingest_file()`.
 - Detect the entity → normalize → validate → write accepted rows → write rejects with a reason → log `ingest.completed`.
-- Reject reasons use the codes in ARCHITECTURE.md §4.3. `invalid_ingest.csv` must give **0 accepted, 6 rejected**.
+- Reject reasons use the codes in ARCHITECTURE.md §5.4. `invalid_ingest.csv` must give **0 accepted, 6 rejected**.
 - Scenario C overlays carry flags only: **never** fabricate metric values, and never overwrite the original metric timestamps.
 - Scenario E merges by `wo_id`, preserves `assignee_role`, and closes `CASE-WO-8831` via `system:wo_sync` (a case exists from seed).
 - Replays are **additive and idempotent**: re-applying gives `unchanged`, never `duplicate_key` rejects or duplicate audit rows. B and C are order-independent. Follow the upsert policy in ARCHITECTURE.md §5.3.
 
 ### Roles (`app/roles/`)
-- Four roles: `temporal`, `hydraulic`, `reports`, `impact`. Each is its own module returning `RoleOutput` (ARCHITECTURE.md §5). Don't merge them or bypass the contract.
+- Four roles: `temporal`, `hydraulic`, `reports`, `impact`. Each is its own module returning `RoleOutput` (ARCHITECTURE.md §6.1). Don't merge them or bypass the contract.
 - Every role must be able to return `status="unavailable"` without crashing the recompute, and must respect the admin toggle.
-- Scores and confidences follow ARCHITECTURE.md §6.3. Stale/estimated flags lower R1 (and R4) quality; sensor status lowers R2; R3 is independent.
+- Scores and confidences follow ARCHITECTURE.md §6.3. Multiple flags combine by **product**, clamped to [0.1, 1].
+- Report dedup uses exactly the `REPORT_*` settings in `config.py`; Scenario B must give **6 unique** for DHN-003 (tested). Stale/estimated flags lower R1 (and R4) quality; sensor status lowers R2; R3 is independent. R2 discounts pressure when demand is up (pressure vs demand).
 - Bump the role `version` string when its logic changes.
 
 ### Fusion (`app/fusion/`)
 - **Every threshold, weight and cap lives in `app/fusion/config.py`.** No magic numbers in roles or policy. Any change bumps `policy_version` and must keep the §6.6 calibration tests green.
-- Aggregation (§6.4): priority uses signal strength × impact; confidence uses input reliability. Stale DMAs keep their queue position but get low confidence + review.
-- All cross-role logic lives in `policy.py` as numbered rules F1–F9, applied in the §6.5 order (boosts before caps). Add new rules as F10+ and document them in ARCHITECTURE.md §6.2.
+- Aggregation (§6.4): priority uses signal strength × impact; confidence uses input reliability over the **evidence roles only** (temporal, hydraulic, reports). Impact never enters confidence. Stale DMAs keep their queue position but get low confidence + review.
+- All cross-role logic lives in `policy.py` as numbered rules F1–F9, applied in the §6.5 order (boosts before caps). Add new rules as F10+ and document them in ARCHITECTURE.md §6.5 (thresholds in §6.2).
 - Every fired rule is appended to `fusion_trace` and logged as `fusion.rule_fired`.
 - Output must include `confidence`, `confidence_label`, `review_required`, `factors` (per role: score, confidence, status), `evidence_frozen_at` when degraded, `evidence`, `caveats`, `disagreements`, `alternatives`, `next_step`, `fusion_trace`, `policy_version`, `model_versions`.
 - Bump `policy_version` on any change to weights or rules.
@@ -99,7 +100,9 @@ Before reading code, planning, or making any change:
 
 ### Cases (`app/cases/`)
 - Transitions only via the state machine in `states.py`. Every transition writes `case_audit` and logs `case.transition`.
-- Keep `owner` (role) and `assignee` (crew) separate.
+- Keep `owner` (role) and `assignee` (crew) separate. The UI shows sent to / owner / next step / status.
+- `resolved`/`closed` require a resolution code from ARCHITECTURE.md §8.1. False-positive closures are documented in `docs/RESPONSIBLE_DESIGN.md`.
+- Every open WO has a case from seed (`CASE-<wo_id>`); WO updates sync through `system:wo_sync` (§8.2).
 
 ### API (`app/routes/`)
 - Versioned under `/api/v1/`. Responses include the `X-Policy-Version` and `X-Snapshot-Version` headers.
@@ -126,9 +129,9 @@ Before reading code, planning, or making any change:
 
 ## 5. Observability rules
 
-- Use the structured logger only (no `print`). Required events: `seed.completed`, `ingest.completed`, `ingest.row_rejected`, `recompute.started/finished`, `role.failed`, `fusion.rule_fired`, `fallback.activated`, `case.transition`, `admin.toggle`.
-- New features that matter for the demo get a Prometheus metric (see ARCHITECTURE.md §11 for names).
-- `/health` must report the DB, seed status, each role's status, queue mode and versions.
+- Use the structured logger only (no `print`). Required events: `seed.completed`, `ingest.completed`, `ingest.row_rejected`, `scenario.replayed`, `clock.advanced`, `recompute.started/finished`, `role.failed`, `fusion.rule_fired`, `fallback.activated`, `case.transition`, `admin.toggle`, `admin.insecure_token`.
+- New features that matter for the demo get a Prometheus metric (see ARCHITECTURE.md §12 for names).
+- `/health` must report the DB, seed status, `as_of`, each role's status, queue mode, versions and admin-token state. It returns 503 until the first snapshot exists.
 
 ---
 
@@ -140,12 +143,14 @@ A change is done only when:
 2. `make test` (pytest) passes. It must keep these green:
    - `invalid_ingest.csv` → 6 rejects with the expected reasons
    - invalid / newest-observation / idempotent-replay tests (ARCHITECTURE.md §16)
-   - fresh ranking → MDP-007 #1, GUL-014 #2, GUL confidence ≥ 0.75
+   - fresh ranking → {MDP-007, GUL-014} are the top 2, both confidence ≥ 0.75
    - **Scenario B** → DHN-003 `review_required`, confidence ≤ 0.5, ranked below GUL-014 and MDP-007
    - **Scenario C** → GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` set, temporal factor `degraded`, original metric `ts` unchanged
-   - **B→C and C→B on the same baseline** (after `reset`) → identical snapshots, both properties hold
+   - **B→C and C→B on the same baseline** (after `reset`) → equal `canonical_snapshot()` hashes, both properties hold
+   - Scenario B dedup → DHN-003 exactly 6 unique reports
    - **Scenario E** → CASE-WO-8831 closed via `system:wo_sync`, owner preserved, GUL-014 rank drops; re-replay adds no audit row
    - billing artifact (DHN-003 2025-11-30, Scenario A) never ranked as a leak
+   - demo flows 1 and 2 (ARCHITECTURE.md §16.1) run end to end
 3. UI changes are checked in a browser against DESIGN.md §6 (scenario → UI).
 4. No banned words were introduced (`grep -riE "confirmed leak|theft|illegal|fraud" app web` → only allowed contexts such as the `illegal_connection_review` enum and guardrail docs).
 
@@ -169,7 +174,8 @@ If you can't run a check, say so explicitly. Never claim it passed.
 - Small, readable functions; type hints on public functions; docstrings on role and fusion modules explaining the method.
 - Update docs together with code:
   - new rule → ARCHITECTURE.md §6
-  - new endpoint → §9
+  - new endpoint → §10
   - new data assumption → `docs/DATA_NOTE.md`
   - new human-review boundary → `docs/RESPONSIBLE_DESIGN.md`
+- Keep LF line endings (`.gitattributes`); the Makefile is POSIX (use WSL2 on Windows).
 - Commit with clear messages. **Push only when the user asks.** Never commit `.env`, DB files or load-test results.

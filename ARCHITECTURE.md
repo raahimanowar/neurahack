@@ -162,6 +162,7 @@ Because freshness is status-driven (§3.3), advancing the clock for A/D/E does n
 | Same key, same source, different values (re-replay of a scenario) | `unchanged`. Scenario files are fixed; the first apply wins. |
 | Same key, **different** values within one uploaded file | reject `duplicate_key` |
 | Same key as an existing `sample` row, different values, `source=upload` | reject `conflicting_duplicate` |
+| **Single-key entities** (`citizen_report.report_id`, `pressure_event.event_id`, `work_order.wo_id`, `crew`, `critical_site`, `landmark`): same id, different values, **any** source | reject `conflicting_duplicate`; the stored row is kept (first received wins; reports are immutable once received). Work-order **status changes** only arrive through `work_order_update` files (merge, §8.2) or the case UI, never by re-uploading `work_orders.csv`. |
 
 Natural keys:
 - `dma_metric(dma_id, ts, source)`
@@ -215,8 +216,12 @@ class RoleOutput(BaseModel):
 | `SURGE_MIN_PCT` | 5 | `demand_surge` = consumption ≥ +5% **and** inflow ≥ +5% **and** night flow flat **and** loss ratio < 1.3 |
 | `MULTI_CAUSE` | — | consumption ≥ +5% **and** night-flow uplift → `multi_cause` |
 | `REPORT_WINDOW_H` | 6 | reports counted in `[as_of − 6h, as_of]` |
-| `REPORT_DEDUP_SIM` | 0.8 | cosine (char 2–4 TF-IDF) ≥ 0.8 within 30 min = duplicate (after explicit `duplicate_of`) |
+| `REPORT_DEDUP_SIM` | 0.8 | cosine ≥ 0.8 within `REPORT_DEDUP_WINDOW_MIN` = duplicate (after explicit `duplicate_of`) |
+| `REPORT_DEDUP_WINDOW_MIN` | 30 | pairwise time window for text dedup |
+| `REPORT_TFIDF` | `analyzer="char_wb", ngram_range=(2,4)`, sklearn defaults otherwise (smooth idf, l2) | fitted on **all reports in the 6h window** at each recompute |
+| `REPORT_TEXT_NORM` | NFC → lowercase → drop chandrabindu (U+0981) → punctuation to space → collapse spaces | applied before TF-IDF and gazetteer matching |
 | `REPORT_SATURATION` | 6 | `s_reports = min(1, unique / 6)` |
+| `REPORT_CLUSTER_SCOPE` | same mapped `dma_id` | duplicates only link within one DMA; links are transitive (union-find) |
 | `SIGNAL_MIN` | 0.2 | a role "has signal" if s ≥ 0.2; "flat" if s < 0.2 |
 | `REPORTS_HIGH` | 0.5 | ≥ 3 unique reports in the window |
 | `AGREE_MIN` | 0.3 | role counts toward agreement if s ≥ 0.3 |
@@ -231,20 +236,25 @@ class RoleOutput(BaseModel):
 
 | Role | Score `s_r` | Base `c_base` | Quality `q_r` (multiplied) |
 |------|-------------|---------------|----------------------------|
-| **R1 temporal** | `0.5·s_nf + 0.5·s_loss` with `s_nf = clip((uplift% − 5)/25)` and `s_loss = clip(loss_ratio − 1.2)` when ≥ +15 kL/d. Artifact (F1) and surge-only (F2) classified on the **newest** obs. CUSUM gives the onset date (evidence only). IsolationForest gives `iforest_outlier` (evidence; +0.05 to s, capped at 1). | 0.85 (0.6 if < 7 baseline rows) | effective flags of the newest obs: `ok` 1 · `estimated` 0.7 · `interpolated` 0.8 · `stale` 0.5 · `billing_batch` 1 (handled by F1) |
-| **R2 hydraulic** | `0.6·pressure + 0.4·wo`. pressure = severity {low .3, medium .6, high .9} × (1 if open, else 0.5^(hours since end / 12)). wo = open/assigned `suspected_leak` / `pressure_survey` WOs: `clip(age_d/14)·0.6 + 0.2·[sla < 48h]` | 0.8 | sensor feed: live 1 · stale 0.4 · offline 0.25 · no sensor 0.5 |
+| **R1 temporal** | `0.5·s_nf + 0.5·s_loss` with `s_nf = clip((uplift% − 5)/25)` and `s_loss = clip(loss_ratio − 1.2)` when ≥ +15 kL/d. Artifact (F1) and surge-only (F2) classified on the **newest** obs. CUSUM gives the onset date (evidence only). IsolationForest gives `iforest_outlier` (evidence; +0.05 to s, capped at 1). | 0.85 (0.6 if < 7 baseline rows) | **product** of the factors of the distinct effective flags of the newest obs: `ok` 1 · `estimated` 0.7 · `interpolated` 0.8 · `stale` 0.5 · `billing_batch` 1 (handled by F1); clamped to [0.1, 1]. Example: `[stale, estimated]` → 0.5 × 0.7 = **0.35** |
+| **R2 hydraulic** | `0.6·pressure + 0.4·wo`. pressure = severity {low .3, medium .6, high .9} × (1 if open, else 0.5^(hours since end / 12)) × demand factor. **Pressure vs demand** (PDF §7): if the newest obs shows consumption ≥ +5% vs baseline, the pressure term × 0.7 and evidence notes "low pressure may be demand-driven". wo = open/assigned `suspected_leak` / `pressure_survey` WOs: `clip(age_d/14)·0.6 + 0.2·[sla < 48h]` | 0.8 | sensor feed: live 1 · stale 0.4 · offline 0.25 · no sensor 0.5 |
 | **R3 reports** | `min(1, unique/6)` in the 6h window (dedup: explicit `duplicate_of` → TF-IDF sim → same DMA). One incident = all reports of a DMA in the window. | `min(0.7, 0.3 + 0.1·unique)` (reports are never high-confidence) | `1 − 0.5·unmapped_fraction` (independent source: **not** affected by sensor staleness) |
-| **R4 impact** | `0.4·clip(excess_loss_kl/100) + 0.35·critical + 0.25·clip(pop/60000)`. critical = max{hospital 1, clinic .8, school .6} + 0.1 per extra site, cap 1. | 0.9 | `q_temporal` (excess loss comes from R1) |
+| **R4 impact** | `0.5·clip(excess_loss_kl/100) + 0.3·critical + 0.2·clip(pop/60000)` (lost volume weighs most). critical = max{hospital 1, clinic .8, school .6} + 0.1 per extra site, cap 1. | 0.9 | `q_temporal` (excess loss comes from R1) |
+
+**Quality combination:** `q_r = clamp(Π factor(f) for f in distinct effective flags, 0.1, 1)` for R1. R2 uses the single sensor-status factor. R3 uses its unmapped factor. R4 copies `q_temporal`. `c_r = c_base_r × q_r`.
 
 **Stale/estimated flags propagate** to R1 (metrics are stale or estimated) and R2 (sensor). R3 is a separate feed and is not affected. R4 inherits R1's quality. Factor bars render each role with its own confidence (DESIGN.md: hatched segment when `q < 1`).
 
 ### 6.4 Aggregation
 ```
-evidence   = Σ_r∈{t,h,r} w_r · s_r                       (w renormalized over available roles)
+EVIDENCE_ROLES = {temporal, hydraulic, reports}           (impact is NOT an evidence role)
+evidence   = Σ_r∈EVIDENCE_ROLES w_r · s_r                 (w renormalized over available evidence roles)
 priority   = evidence × (0.6 + 0.4 · s_impact)           (impact scales; it never creates suspicion alone)
-confidence = Σ_signal w_r · s_r · c_r / Σ_signal w_r · s_r   over roles with s_r ≥ SIGNAL_MIN
-             (no role with signal → confidence = mean c_r; the item is "no unusual pattern")
+confidence = Σ_signal w_r · s_r · c_r / Σ_signal w_r · s_r   over r ∈ EVIDENCE_ROLES with s_r ≥ SIGNAL_MIN
+             (no evidence role with signal → confidence = mean c_r of the evidence roles; the item is "no unusual pattern")
 ```
+Impact only scales priority. It has **no weight in confidence** (it is a severity estimate, not evidence of loss). Its own `c_impact` is shown in the factor bar for transparency, and F6 still applies if R4 is unavailable (priority uses impact = 0.5 and adds a caveat).
+
 Priority uses signal strength. Confidence uses input reliability. A stale DMA therefore **keeps its place in the queue** (no hidden leaks) but shows **low confidence + review**.
 
 ### 6.5 Fusion rules (order: classify → boosts → multipliers → caps → review)
@@ -266,13 +276,17 @@ Priority uses signal strength. Confidence uses input reliability. A stale DMA th
 
 | Case | priority | confidence | Outcome |
 |------|---------:|-----------:|---------|
-| Fresh MDP-007 | ≈ 0.58 | ≈ 0.84 → high | **Rank #1** |
-| Fresh GUL-014 | ≈ 0.52 | ≈ 0.80 (+F4 → 0.9) → high | **Rank #2** (matches the PDF example) |
-| **B** DHN-003 | ≈ 0.16 × 0.7 ≈ 0.11 | 0.7 → **cap 0.5** | Below GUL and MDP, `review_required`, verify first |
-| **C** GUL-014 | ≈ 0.52 (keeps place) | ≈ 0.33 → **low** | Capped, review, caveat 14:32Z |
-| **C** MDP-007 | ≈ 0.58 | ≈ 0.39 → **cap 0.35** | Capped, review, caveat 10:05Z |
+| Fresh MDP-007 | ≈ 0.54 (RPT-1010 is outside the 6h window; pressure × 0.7 for demand +9%) | ≈ 0.84 → high | **Rank #1**, pattern `multi_cause` (loss + demand) |
+| Fresh GUL-014 | ≈ 0.51 | ≈ 0.80 (+F4 → 0.9) → high | **Rank #2** (matches the PDF example) |
+| **B** DHN-003 (10 raw → **6 unique**: cluster {0001, 0002, 0003, 0008, 0010} + 0004, 0005, 0006, 0007, 0009 → s_reports 1.0) | ≈ 0.15 × 0.7 ≈ 0.11 | 0.7 → **cap 0.5** | Below GUL and MDP, `review_required`, verify first |
+| **C** GUL-014 | ≈ 0.51 (keeps place) | ≈ 0.33 → **low** | Capped, review, caveat 14:32Z |
+| **C** MDP-007 | ≈ 0.54 | ≈ 0.40 → **cap 0.35** | Capped, review, caveat 10:05Z |
 | **A** JTR-002 | × 0.1 | — | Unranked artifact |
-| **E** GUL-014 | ≈ 0.09 | — | Drops below MDP-007 |
+| **E** GUL-014 | ≈ 0.08 | — | Drops out of the top 2 |
+
+The MDP-007 vs GUL-014 margin is small (≈ 0.54 vs 0.51) and depends on the generated baseline noise. **Tests assert that {MDP-007, GUL-014} are the top 2** (MDP-007 expected #1, logged but not asserted), plus all the threshold properties. Any weight change must re-run this table (`eval/calibration.py`).
+
+Dedup sensitivity (measured on the pack): threshold 0.8 → 6 unique, 0.7 → 5, 0.6 → 4. F3 needs ≥ 3, so it fires across the plausible range. Tests pin **exactly 6** (and the cluster membership) at the configured values; GUL-014's 3 reports → 2 unique ({1001, 1003}, {1002}).
 
 ### 6.7 Output (per DMA)
 ```json
@@ -316,7 +330,7 @@ Priority uses signal strength. Confidence uses input reliability. A stale DMA th
 - All items `review_required=true`, `confidence_label="low"`, `mode="fallback"`, `policy_version="fallback-1.0"`.
 
 ### 6.10 Explanations
-Templates (EN + BN) in `app/fusion/explain.py`, filled **only** from `evidence`, `caveats` and `next_step`. No LLM in v1.
+Templates in `app/fusion/explain.py`: **EN** + **BN** (Bangla script, the PDF §8 alert style) + optional **Banglish** (recommended in PDF §6). They are filled **only** from `evidence`, `caveats` and `next_step`; every number in the text comes from a field. No LLM in v1. Each case exposes `alert_en`, `alert_bn`, `alert_banglish`.
 
 ---
 
@@ -345,7 +359,8 @@ new → assigned → acknowledged → in_progress → resolved → closed
           └────────────┴──────────────┴──→ escalated → assigned
 system:wo_sync may move any open state → closed (with resolution_code)
 ```
-- `owner` (role) and `assignee` (crew) are separate fields.
+- `owner` (role) and `assignee` (crew) are separate fields. The UI shows the PDF §4 set: **sent to** (assignee), **owner**, **next step**, **status**.
+- Resolution codes (required on `resolved`/`closed`): `leak_repaired`, `no_leak_found`, `false_positive_reports`, `data_artifact`, `demand_surge`, `referred`. `false_positive_*` / `data_artifact` closures are the NRW analyst's "documented false positives" (PDF §4) and are listed in `docs/RESPONSIBLE_DESIGN.md`.
 - Every transition writes `case_audit(id, case_id, ts, actor, actor_role, from_state, to_state, note, resolution_code, snapshot_version)` + logs `case.transition`.
 - Export: `GET /api/v1/cases/{id}/audit.csv`.
 
@@ -390,7 +405,7 @@ system:wo_sync may move any open state → closed (with resolution_code)
 
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/health` | DB ok, seeded, `as_of`, each role status, mode, versions, admin token state |
+| GET | `/health` | DB ok, seeded, `as_of`, each role status, mode, versions, admin token state. Returns **503 until the first snapshot exists**, then 200 (compose `service_healthy` waits on it). Role failures keep 200 with `status: degraded`. |
 | GET | `/metrics` | Prometheus |
 | GET | `/api/v1/queue` | In-memory snapshot (**load-test target**) |
 | GET | `/api/v1/dma/{id}` | **Precomputed** at recompute (series, role outputs, case). Served from memory. |
@@ -585,7 +600,7 @@ pytest==8.*
 
 | Command | Does |
 |---------|------|
-| `make env` | If `.env` is missing: copy `.env.example` and set `ADMIN_TOKEN` / `GRAFANA_ADMIN_PASSWORD` to `openssl rand -hex 16` |
+| `make env` | If `.env` is missing: copy `.env.example` and set `ADMIN_TOKEN` / `GRAFANA_ADMIN_PASSWORD` to a random hex string. Generator chain: `openssl rand -hex 16` → `python3 -c 'import secrets;print(secrets.token_hex(16))'` → `od -An -tx1 -N16 /dev/urandom`. |
 | `make up` | `make env && docker compose up -d --build` |
 | `make health` | `curl -s localhost:8000/health` |
 | `make logs` | `docker compose logs -f app` |
@@ -612,7 +627,9 @@ pytest==8.*
   - `fonts/`: Inter, JetBrains Mono, Noto Sans Bengali (woff2, OFL)
 - The files are **committed**. The script is only for refreshing them. The app never references a CDN.
 - **MapLibre offline style:** inline style object with `sources: {}` + a `background` layer only. DMA polygons/points are added as GeoJSON sources at runtime. **No `glyphs` / symbol layers**: DMA labels are HTML markers (`maplibregl.Marker`), so no font PBFs are needed.
-- The clean-machine prerequisite is Docker only. The build needs internet once; keep `docker save neurahack-app:v1 > neurahack-app.tar` as a backup.
+- **Host OS:** the Makefile is POSIX (Linux, macOS, or WSL2 on Windows). On plain Windows, use the raw commands from README in PowerShell, generating the token with `python -c "import secrets;print(secrets.token_hex(16))"`. `.gitattributes` sets `* text=auto eol=lf` (plus `*.sh`, `Makefile`, `*.py` as `eol=lf`) so Windows checkouts don't break scripts in the Linux container.
+- Clean-machine prerequisites: **Docker with Compose v2**. `make` is optional: README lists the raw commands (`cp .env.example .env`, edit the tokens, `docker compose up -d --build`). `make env` uses `openssl rand`, falling back to `/dev/urandom`.
+- The build needs internet once; keep `docker save neurahack-app:v1 > neurahack-app.tar` as a backup.
 
 ---
 
@@ -620,7 +637,7 @@ pytest==8.*
 
 ```
 neurahack/
-├─ Dockerfile  docker-compose.yml  .dockerignore  .env.example  Makefile  requirements.txt
+├─ Dockerfile  docker-compose.yml  .dockerignore  .gitattributes  .env.example  Makefile  requirements.txt
 ├─ README.md  CONTEXT.md  DESIGN.md  ARCHITECTURE.md  AGENTS.md
 ├─ Data_Pack/Data_Pack/...            (given; mounted read-only)
 ├─ app/
@@ -641,7 +658,7 @@ neurahack/
 │  └─ vendor/{alpine.min.js, maplibre-gl.js, maplibre-gl.css, fonts/, SOURCES.md}
 ├─ scripts/vendor_assets.sh
 ├─ tests/{test_ingest.py, test_observation.py, test_scenarios.py, test_fusion.py, test_cases.py}
-├─ eval/{eval_ground_truth.py, eval_holdout.py}
+├─ eval/{eval_ground_truth.py, eval_holdout.py, calibration.py}
 ├─ loadtest/{run.py, results/}
 ├─ ops/{prometheus.yml, grafana/provisioning/...}
 └─ docs/{DATA_NOTE.md, RESPONSIBLE_DESIGN.md, LOADTEST.md, DEMO_SCRIPT.md, architecture.png}
@@ -649,7 +666,24 @@ neurahack/
 
 ---
 
-## 16. Validation approach
+## 16. Demo flows and validation
+
+### 16.1 End-to-end flows (PDF §9: show ≥ 2)
+| Flow | detect | explain | prioritize | assign | monitor | recover |
+|------|--------|---------|------------|--------|---------|---------|
+| **1 · GUL-014 leak** | night flow +18%, loss widening, reports, open WO | case card EN/BN, evidence, caveats | #2 behind MDP-007, suggested CREW-N1 | coordinator assigns CREW-N1 to CASE-WO-8831 → crew acknowledges | Replay C → stale, conf capped, review | Replay E → WO closed `leak_repaired`, case closed, rank drops |
+| **2 · DHN-003 report flood** | Replay B → 10 reports → 1 incident | "reports only, metrics flat" disagreement | below metric-backed loss, `review_required`, verify first | auto-case → assigned to acoustic verify (CREW-N1 2nd job) | crew/analyst updates | analyst closes `false_positive_reports` → documented false positive |
+
+Both flows are scripted in `docs/DEMO_SCRIPT.md` and covered by `tests/test_scenarios.py`.
+
+### 16.2 Validation
+
+**Canonical snapshot** (`app/fusion/ranker.py::canonical_snapshot`), used for order-independence and idempotency tests:
+- drop volatile keys: `snapshot_version`, `generated_at`, `recompute_ms`, ingest/run ids
+- keep `as_of`, `mode`, `policy_version`, ranks, and everything else in the assessments
+- items sorted by `dma_id`; set-like lists (`pattern`, `caveats`, `disagreements`, `alternatives`, `critical_sites`) sorted; `fusion_trace` kept in rule order (it is deterministic)
+- floats rounded to 4 decimals
+- serialized with `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)` → sha256
 
 Every scenario test starts from `reset`.
 
@@ -659,16 +693,18 @@ Every scenario test starts from `reset`.
 | idempotent replay | replay B twice → second run `unchanged` only, 0 rejects, same snapshot hash |
 | newest observation | DHN-003 not artifact at 12-01; JTR-002 artifact after A; a later normal row clears it |
 | baseline exclusion | flagged rows never enter the baseline window |
-| fresh ranking | MDP-007 #1, GUL-014 #2, GUL confidence ≥ 0.75 |
+| fresh ranking | {MDP-007, GUL-014} are the top 2, both confidence ≥ 0.75, DHN-003 / JTR-002 not ranked above them |
 | **B** | DHN-003 `report_driven`, confidence ≤ 0.5, `review_required`, rank below GUL-014 and MDP-007 |
 | **C** | GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` = last_live_at, metric `ts` unchanged, temporal factor `degraded` |
-| **B→C and C→B** | identical snapshots (excluding version/timestamps), both properties hold |
+| **B→C and C→B** | `canonical_snapshot()` hashes are equal, and both properties hold |
 | **E** | CASE-WO-8831 closed via `system:wo_sync`, owner preserved, resolution in audit, GUL-014 rank drops; re-replay adds no audit row |
 | D | MDP-007 `multi_cause` |
 | F6 / fallback | disable a role → confidence × 0.8 + caveat; disable intel → `mode=fallback`, all review |
 | no auto-dispatch | no `auto_dispatch` key anywhere in the API output |
 
-- **Offline eval (`eval/`):** patterns vs `ground_truth_tag` (precision/recall); holdout BRD-005 flagged, UTT-011 not.
+- **Offline eval (`eval/`):**
+  - patterns vs `ground_truth_tag` (precision/recall)
+  - holdout (PDF §12): `holdout_injection.csv` is completed into full metric rows (consumption/inflow copied from the DMA's latest real row, flags `ok`, `source='holdout'`, documented in DATA_NOTE), applied to a **temporary DB copy** → BRD-005 flagged `night_flow_uplift`, UTT-011 not
 - **CI (stretch):** GitHub Actions: `docker compose build` + `pytest`.
 
 ---

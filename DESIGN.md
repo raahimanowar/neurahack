@@ -48,7 +48,7 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
   --resolved:    #4CC38A;  --resolved-bg: #12271D;  /* closed / repaired only */
 
   /* factor bar shades (neutral, by role) */
-  --f-anomaly:   #E8E9EB;
+  --f-temporal:  #E8E9EB;
   --f-hydraulic: #A4A8AE;
   --f-reports:   #6E737A;
   --f-impact:    #4A4E55;
@@ -93,16 +93,16 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 
 | Component | Spec |
 |-----------|------|
-| **Status strip** (top, 36px) | `Metrics · live` / `Pressure · degraded (2)` (hatch) / `Reports · live` / `Roles 4/4` / `policy v1.x` / `CREW-N1 0/2`. A failed role shows `Roles 3/4 · hydraulic down` in `--stale`. |
+| **Status strip** (top, 36px) | `as_of 2025-12-01 18:00Z (00:00 BDT)` (simulated clock, always visible) / `Metrics · live` / `Pressure · degraded (2)` (hatch) / `Reports · live` / `Roles 4/4` / `policy v1.x` / `CREW-N1 0/2`. A failed role shows `Roles 3/4 · hydraulic down` in `--stale`. Fallback mode shows a full-width `--stale` banner "Fallback ranking · manual review". |
 | **Queue row** (64px) | `01  DMA-GUL-014` (mono), pattern chip at right, then a 4-segment factor bar (temporal · hydraulic · reports · impact; segment width = role score, **hatched** when that role's input quality is degraded), then a one-line evidence string + stale badge. Selected = 2px `--accent` left rule. |
 | **Unranked list** | Below the queue: artifacts (`Billing artifact · not ranked`) in `--text-3`. Shows "alternatives considered". |
 | **Pattern chip** | 11px, 2×7px padding, `*-bg` background + state text colour. |
 | **Confidence** | `confidence medium ▮▮▯` (word + 3 segments). `High` is **never** rendered when any input is stale. |
 | **review_required chip** | `--review` chip on the card + row. |
-| **Case card** (right, 400px) | Header: DMA id + EN/বাংলা toggle. Rows: Pattern · Evidence · Impact · Next step · **Caveat** (in `--stale`) · Owner · Status. Buttons: Assign · Acknowledge · Escalate · Close. Footnote: "Suggested only. A human assigns." |
-| **Audit timeline** | Vertical list under the card: `20:15  open → closed  crew_lead_night  leak_repaired`. Closed entries use a `--resolved` dot. |
+| **Case card** (right, 400px) | Header: DMA id + rank + EN / বাংলা / Banglish toggle (switches the alert text from `alert_en/bn/banglish`). Rows: Pattern · Confidence · Evidence · Impact · Next step · **Caveat** (in `--stale`) · **Sent to** · **Owner** · **Status** (PDF §4). Then **Disagreements**, **Alternatives considered**, and **Human decides:** (e.g. "Excavate or not after verification"). Buttons follow the state machine: Assign · Acknowledge · Start · Resolve · Close · Escalate, showing only valid next states. Resolve/Close require a resolution code (select). Footnote: "Suggested only. A human assigns." |
+| **Audit timeline** | Vertical list under the card: `20:15  in_progress → closed  system:wo_sync  leak_repaired · owner crew_lead_night`. Closed entries use a `--resolved` dot. [Export CSV] link. |
 | **Signal disagreement** | A small block in the card: "Reports ↑ · metrics flat → verification first" with `--review` left rule. |
-| **Map** | MapLibre with **no basemap tiles** (offline-safe): `--bg` background layer + DMA layers only. DMA fill by rank band (loss at 20/40/60% opacity), hatch for degraded, centroid circles labelled `approx` for the 6 DMAs without polygons, labels in mono. |
+| **Map** | MapLibre with **no basemap tiles** (offline-safe): `--bg` background layer + DMA layers only. DMA fill by rank band (loss at 20/40/60% opacity), hatch for degraded, centroid circles labelled `approx` for the 6 DMAs without polygons. Labels are HTML markers in mono (no glyph files needed). The hatch is a fill-pattern image created at runtime with `map.addImage`. |
 | **Sparkline** | Inline SVG polyline (night flow 28d), with a dashed baseline line and a dot on the latest point. Generated rows in `--text-3`, real rows in `--text`. No chart library. |
 | **Icons** | Inline SVG (stroke 1.5px, 16px, `currentColor`). Keep a small set: alert, clock, users, upload, refresh, check, x. |
 | **Toast** | Bottom-right, `--surface-2`, auto-hide after 4s. Used for "Rank refreshed", "Case assigned". |
@@ -126,11 +126,11 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 │ Drop CSV or JSON  ·  [Load sample data]     │  │ [Replay A] [Replay B] ...  │
 └──────────────────────────────────────────────┘  │ [Replay C] [Replay D] [E]  │
 ┌ Last upload ─────────────────────────────────────────────────────────────────┐
-│ invalid_ingest.csv · detected: dma_metrics · 0 accepted · 6 rejected · 0 warn │
+│ invalid_ingest.csv · detected: dma_metrics · 0 accepted · 0 unchanged · 6 rejected │
 │ ┌ row ┬ field ──────────────┬ reason ─────────────────────────────────────────┐│
-│ │  2  │ metered_consumption │ below minimum 0 (-50)                            ││
-│ │  3  │ ts                  │ invalid timestamp "not-a-timestamp"              ││
-│ │  4  │ dma_id              │ unknown DMA "DMA-XXX-999"                        ││
+│ │  1  │ metered_consumption │ schema:…:minimum · below 0 (-50)                 ││
+│ │  2  │ ts                  │ invalid_timestamp · "not-a-timestamp"            ││
+│ │  3  │ dma_id              │ unknown_dma · "DMA-XXX-999"                      ││
 │ │  …  │                     │                                                  ││
 │ └─────┴─────────────────────┴──────────────────────────────────────────────────┘│
 │ Warnings (--text-2): assignee_role "null" → null · RPT-B-0005 mapped via landmark│
@@ -139,7 +139,10 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 │ 18:00:02  scenario_c  pressure_feed_status.json  2 DMAs degraded  ok             │
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
-- The file type is **auto-detected from headers/keys**. Show `detected: <entity>`.
+- The file type is **auto-detected from headers/keys**. Show `detected: <entity>`. Accepts `.csv`/`.json` ≤ 5 MB.
+- Reject rows show the reason **code** (ARCHITECTURE.md §5.4) plus a short human message. Row numbers are data rows (header excluded).
+- Re-uploading or re-replaying the same data shows `unchanged: n` (idempotent), not rejects.
+- Replay buttons show the clock change, e.g. "Replay D · clock → 2025-12-03 00:00Z".
 - Rejected rows use `--stale` (data-quality issue), **not** `--loss`.
 - After a replay, show a toast "Scenario B applied · 10 reports → 1 incident (6 unique) · rank updated" with a link back to Command; changed rows pulse once.
 - The same events go to backend logs (observability evidence).
@@ -164,7 +167,10 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 | **C** stale pressure | GUL-014 `stale since 14:32` hatch, MDP-007 `offline since 10:05` hatch, confidence capped (GUL ≤ 0.5, MDP ≤ 0.35), temporal + hydraulic factor segments hatched, caveat "rank frozen 14:32" with tooltip "Assessment uses data up to 14:32Z; ranks still update with new evidence", status strip `Pressure · degraded (2)`. Rows **keep** their queue position. |
 | A billing | JTR-002 in the unranked list: `Billing artifact · not ranked` |
 | D multi-cause | MDP-007 chips: `Suspected loss` + `Demand surge` |
-| E closure | GUL-014 audit entry `open → closed`, row slides down with `↓ n` |
+| E closure | CASE-WO-8831 audit entry `→ closed · system:wo_sync · leak_repaired`, owner unchanged, GUL-014 row slides down with `↓ n` |
+| Fallback | Banner "Fallback ranking · manual review", every row has the review chip, factor bars empty (roles bypassed) |
+| One role down | Status strip `Roles 3/4 · hydraulic down`, that factor segment greyed out with a "n/a" label, caveat on cards |
+| Invalid ingest | Ingest page: 0 accepted · 6 rejected with codes; entry in the ingest log |
 
 ---
 

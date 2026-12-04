@@ -33,7 +33,7 @@
 
 | Rubric item | What we must show / ship |
 |-------------|--------------------------|
-| ≥3 distinct roles | Separate, named modules/services (e.g. `temporal_anomaly`, `hydraulic_stress`, `report_intel`, `impact_ranker`) visible in the architecture diagram **and** in the UI (per-role score on each case) |
+| ≥3 distinct roles | Four named modules `app/roles/{temporal,hydraulic,reports,impact}.py` visible in the architecture diagram, `/api/v1/system` **and** the UI (per-role score + confidence on each case) |
 | All roles affect rank | Every ranked item shows each role's contribution in its factor breakdown. Toggling a role off changes the rank (demo it). |
 | Fusion handles conflict | Explicit policy layer with rules such as "reports ↑ while SCADA flat → verification-first, lower hydraulic confidence". Shown live in Scenario B. |
 | confidence / review_required | API + UI field on every case: `confidence` (0–1 or low/med/high) + `review_required: true/false` + reasons |
@@ -156,21 +156,21 @@ Each role must be **clearly identifiable** in the architecture **and** the demo 
 - static dashboard colors that don't reflect real signals
 - a chatbot unrelated to the queue
 
-### Suggested fusion rules (our design)
-- Metrics anomaly + reports + pressure agree → high suspicion, confidence high (if feeds are fresh).
-- Reports high, metrics flat → `pattern=report_driven`, **verification-first**, confidence ≤ medium, `review_required=true`.
-- Negative apparent loss + `billing_batch` flag → `pattern=billing_artifact`, suppress leak score, recommend meter audit / DMA review.
-- Consumption + inflow up together, night flow flat → `pattern=demand_surge` (not loss). If night flow also up → **multi-cause** (Scenario D).
-- Feed `stale`/`offline` → cap confidence, show the "rank frozen" caveat with `evidence_frozen_at` = last-live time (ranks still update), `review_required=true`.
+### Fusion rules (our design → ARCHITECTURE.md §6.5)
+- Metrics anomaly + reports + pressure agree → high suspicion, confidence high if feeds are fresh (F4).
+- Reports high, metrics flat → `pattern=report_driven`, **verification-first**, confidence ≤ 0.5, `review_required=true` (F3).
+- Negative apparent loss or `billing_batch` flag **on the newest observation** → `pattern=billing_artifact`, suppress leak score, recommend meter audit / DMA review (F1).
+- Consumption + inflow up together, night flow flat → `pattern=demand_surge` (not loss). If night flow also up → **multi-cause** (Scenario D) (F2, F7).
+- Feed `stale`/`offline` → cap confidence, show the "rank frozen" caveat with `evidence_frozen_at` = last-live time (ranks still update), `review_required=true` (F5).
 - Exact thresholds, formulas and calibration: ARCHITECTURE.md §6 (`app/fusion/config.py`).
-- Role missing or down → fuse the remaining roles, surface "role X unavailable" and lower confidence.
-- Low confidence → never auto-dispatch; goes to the human review queue.
+- Role missing or down → fuse the remaining roles, surface "role X unavailable" and lower confidence (F6).
+- Low confidence → never auto-dispatch; goes to the human review queue (F8, F9).
 
 ---
 
 ## 8. Decision Support & Explainability
 
-High-impact items must be inspectable. Illustrative case card (figures from the PDF; **they match our data for GUL-014**):
+High-impact items must be inspectable. Illustrative case card (figures from the PDF). Against our data for GUL-014: +18% night flow, WO-8831 open 13d, clinic in DMA and **Rank #2** all match; the data has 3 reports (not 7), and the 45-min delay is illustrative (Scenario C: stale since 14:32Z).
 
 ```
 PRIORITY CASE: DMA-GUL-014 | Rank #2
@@ -453,14 +453,15 @@ Data_Pack CSV/JSON ──► Ingest (schema validation, normalization, reject+lo
         ┌──────────────┬──────┴───────┬────────────────┐
         ▼              ▼              ▼                ▼
   Temporal/NRW    Hydraulic/      Citizen Report    Impact
-  anomaly         stress          NLP (dedup,       ranker
-  (CUSUM/STL/     (pressure,      cluster,          (crit sites,
-  IForest,        WO age/SLA,     landmark→DMA)     pop, SLA,
-  billing det.)   feed status)                      crew limits)
+  anomaly         stress          NLP (dedup,       scorer
+  (MAD baseline,  (pressure vs    cluster,          (est. loss,
+  CUSUM, IForest, demand, WO age/ landmark→DMA)     crit sites,
+  artifact det.)  SLA, feed)                        population)
         └──────────────┴──────┬───────┴────────────────┘
                               ▼
-                 FUSION POLICY (conflict rules, confidence,
-                 review_required, degraded mode, fallback ranker)
+                 FUSION POLICY F1–F9 (conflict rules, confidence,
+                 review_required, degraded mode) → ranker + crew
+                 allocator (suggestions) · fallback ranker
                               │
                               ▼
           API (queue, cases, audit, replay, health, metrics, version)
@@ -475,7 +476,7 @@ Data_Pack CSV/JSON ──► Ingest (schema validation, normalization, reject+lo
 
 **Risk patterns to support (≥2 required):** `night_flow_uplift` / `apparent_loss_widening` (physical loss), `billing_artifact`, `demand_surge`, `report_cluster` (report-driven), `pressure_stress`, `multi_cause`.
 
-**Case states:** `new → assigned → acknowledged → in_progress → resolved/closed | escalated`, with an audit row on every transition (actor, role, ts, from, to, note).
+**Case states:** `new → assigned → acknowledged → in_progress → resolved → closed`, `escalated` from any open state, with an audit row on every transition (actor, role, ts, from, to, note, resolution code). Full rules: ARCHITECTURE.md §8.
 
 ---
 
