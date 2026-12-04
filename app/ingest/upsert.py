@@ -233,7 +233,7 @@ def _upsert_geom(conn, recs, out: UpsertOutcome) -> None:
 
 def _sync_case(conn, wo_id: str, update: dict, out: UpsertOutcome) -> None:
     try:
-        from app.cases.service import sync_work_order  # B-05
+        from app.cases.wo_sync import sync_work_order  # B-05 (lives in wo_sync.py, not service.py)
     except ImportError:
         out.warnings.append(f"{wo_id}: case sync pending (B-05 sync_work_order not available yet)")
         return

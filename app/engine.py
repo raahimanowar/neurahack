@@ -43,7 +43,17 @@ LABEL_BN = {"high": "উচ্চ", "medium": "মাঝারি", "low": "ন�
 
 # ---------------------------------------------------------------- public API (PLAN.md §3.1)
 def current() -> QueueSnapshot | None:
-    """The last good snapshot (None until the first recompute)."""
+    """The last good snapshot (None until the first recompute).
+
+    Dev only (PLAN.md §3.4): with ``ENGINE_FIXTURE=fresh|b|c|fallback`` set, B-04's committed
+    fixture is returned instead, so the UI can be built before the real engine has data.
+    """
+    try:
+        from app.fixtures import current as fixture_current  # B-04
+    except ImportError:  # pragma: no cover
+        fixture_current = None
+    if fixture_current is not None and (fixture := fixture_current()) is not None:
+        return fixture
     return _current
 
 

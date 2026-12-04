@@ -35,7 +35,8 @@ EXPECTED = {
 
 def test_detect_covers_every_pack_file(data_dir):
     on_disk = {str(p.relative_to(data_dir)) for p in data_dir.rglob("*")
-               if p.is_file() and p.suffix in (".csv", ".json", ".geojson") and "schemas" not in p.parts}
+               if p.is_file() and p.suffix in (".csv", ".json", ".geojson") and "schemas" not in p.parts
+               and not p.name.startswith(".") and "__MACOSX" not in p.parts}  # ignore macOS ._ / zip leftovers
     assert on_disk == set(EXPECTED), f"unexpected/missing files: {on_disk ^ set(EXPECTED)}"
 
 

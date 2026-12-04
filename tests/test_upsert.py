@@ -150,7 +150,8 @@ def test_upsert_wo_update_merges_and_keeps_owner(loaded_db, tmp_path):
     wo = db.execute("SELECT * FROM work_order WHERE wo_id='WO-8831'").fetchone()
     assert (wo["status"], wo["closed_at"], wo["resolution_code"], wo["assignee_role"]) == \
         ("closed", "2025-12-01T20:15:00Z", "leak_repaired", "crew_lead_night")
-    assert any("case sync pending" in w for w in first["scenarios/scenario_e_case_closure/work_order_update.json"].warnings)
+    # B-05's sync_work_order is present now: no "pending" warning (no case was seeded in this DB, so no audit row)
+    assert not any("case sync pending" in w for w in first["scenarios/scenario_e_case_closure/work_order_update.json"].warnings)
     f = tmp_path / "u.json"
     f.write_text(json.dumps({"wo_id": "WO-0000", "status": "closed"}))
     assert [x.reason for x in ingest_file(f, "upload", conn=db).rejects] == ["unknown_work_order"]
@@ -181,3 +182,46 @@ def test_upsert_holdout_never_stored(master_db, data_dir):
     r = ingest_file(data_dir / "samples/holdout_injection.csv", "holdout", conn=master_db)
     assert r.accepted == 0 and any("holdout" in w for w in r.warnings)
     assert _count(master_db, "dma_metric") == 0
+
+
+# ------------------------------------------------------------------ A ↔ B-05 seam (Scenario E, ARCH §8.2)
+def test_upsert_scenario_e_closes_seeded_case_via_b05(master_db, data_dir):
+    from datetime import datetime
+
+    import app.engine as engine
+    from app.cases.service import seed_cases
+
+    db = master_db
+    for f in ("work_orders.csv", "dma_metrics.csv"):
+        ingest_file(data_dir / "samples" / f, "sample", conn=db)
+    assert seed_cases(db) == 4                                       # B-05: CASE-<wo_id> for open WOs
+    case = db.execute("SELECT state, owner FROM cases WHERE case_id='CASE-WO-8831'").fetchone()
+    assert (case["state"], case["owner"]) == ("new", "crew_lead_night")
+    upd = data_dir / "scenarios/scenario_e_case_closure/work_order_update.json"
+    r = ingest_file(upd, "scenario_e", conn=db)
+    assert r.accepted == 1 and not any("pending" in w for w in r.warnings)
+    case = db.execute("SELECT state, owner FROM cases WHERE case_id='CASE-WO-8831'").fetchone()
+    assert (case["state"], case["owner"]) == ("closed", "crew_lead_night")   # owner preserved
+    audit = db.execute("SELECT actor, actor_role, from_state, to_state, resolution_code FROM case_audit "
+                       "WHERE case_id='CASE-WO-8831' ORDER BY id").fetchall()
+    assert tuple(audit[-1]) == ("system:wo_sync", "system", "new", "closed", "leak_repaired")
+    n = len(audit)
+    assert ingest_file(upd, "scenario_e", conn=db).unchanged == 1                       # re-replay …
+    assert db.execute("SELECT COUNT(*) FROM case_audit WHERE case_id='CASE-WO-8831'").fetchone()[0] == n  # … no new audit
+    engine.reset_memory()
+    engine.recompute("t", conn=db, as_of=datetime.fromisoformat("2025-12-02T00:00:00+00:00"), disabled=set(), roles={})
+    assert engine.dma_detail("DMA-GUL-014").case.state == "closed"           # B-05 case_summary in A-12 detail
+    engine.reset_memory()
+
+
+def test_engine_fixture_dev_switch(monkeypatch):
+    import app.engine as engine
+    import app.fixtures as fixtures
+
+    engine.reset_memory()
+    assert engine.current() is None
+    monkeypatch.setattr(fixtures, "ENGINE_FIXTURE", "c")
+    snap = engine.current()
+    assert snap is not None and snap.items and engine.dma_detail("DMA-GUL-014") is None  # fixture: queue only
+    monkeypatch.setattr(fixtures, "ENGINE_FIXTURE", None)
+    assert engine.current() is None
