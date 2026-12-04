@@ -75,6 +75,15 @@ curl.exe -s http://localhost:8000/health
 seed status, `as_of`, each role's status, the queue mode, versions and the admin-token state.
 Compose waits on it (`service_healthy`).
 
+### Deploy on Render (one-click Blueprint)
+
+A Render Blueprint is included in [render.yaml](render.yaml) (Python 3.12, single `uvicorn` worker,
+`/health` check, `/tmp/neurahack.db` auto-seeded on startup, and an auto-generated `ADMIN_TOKEN`):
+
+1. Open <https://dashboard.render.com> → **New +** → **Blueprint** and connect this repository (`main`).
+2. Click **Apply**. Once **Live**, verify `https://<your-service>.onrender.com/health` returns `"status": "ready"`.
+3. For Ops resilience drills (`/ops.html`), copy the generated `ADMIN_TOKEN` from Render's **Environment** tab.
+
 ---
 
 ## Using it
