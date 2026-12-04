@@ -19,6 +19,7 @@ from app import config, metrics  # noqa: F401 - metrics are registered on import
 from app.clock import as_of
 from app.logging import get_logger
 from app.routes import dma as dma_routes
+from app.routes import health as health_routes
 from app.routes import map as map_routes
 from app.routes import queue as queue_routes
 from app.routes import system as system_routes
@@ -38,12 +39,6 @@ app = FastAPI(
     version="v1",
     lifespan=lifespan,
 )
-
-
-def _admin_token_state() -> str:
-    if config.ADMIN_TOKEN is None:
-        return "disabled"
-    return "insecure" if config.ADMIN_TOKEN == "change-me" else "ok"
 
 
 @app.middleware("http")
@@ -72,17 +67,6 @@ async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=500, content={"error": "internal", "message": "request failed"})
 
 
-@app.get("/health")
-def health() -> dict:
-    """Liveness for B-02; B-07 replaces it with readiness rules."""
-    return {
-        "status": "ready",
-        "mode": "skeleton",
-        "as_of": as_of().isoformat().replace("+00:00", "Z"),
-        "admin_token": _admin_token_state(),
-    }
-
-
 @app.get("/metrics")
 def prometheus_metrics() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
@@ -94,6 +78,7 @@ def on_startup() -> None:
         log.warning("insecure admin token", extra={"event": "admin.insecure_token"})
 
 
+app.include_router(health_routes.router)
 app.include_router(queue_routes.router, prefix="/api/v1")
 app.include_router(dma_routes.router, prefix="/api/v1")
 app.include_router(map_routes.router, prefix="/api/v1")
