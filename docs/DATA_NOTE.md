@@ -274,12 +274,23 @@ leak" and never a crew.
 
 ## 10. Out of scope for v1
 
-- Light mode, mobile layouts, basemap tiles (the map draws DMA polygons with no tile layer).
+- Light mode, mobile layouts, basemap tiles. The map has no tile layer; for geography it uses a
+  vendored OpenStreetMap extract (§10.1).
 - Live telemetry ingestion — feed status is status-driven.
 - Any LLM in the pipeline. The alerts are templates filled from the assessment's own fields,
   so every number in a sentence is traceable to a field.
 - Hydraulics simulation, weather integration, demand forecasting.
 - Kubernetes, extra services, GPU or model downloads.
+
+### 10.1 Public map data (OpenStreetMap, cited)
+
+The brief allows public OSM data with citation and recommends extending map geography. The map
+draws `web/vendor/dhaka-basemap.geojson`: water, rivers and canals, main roads (motorway to
+tertiary) and rail inside bbox 23.69–23.89 N, 90.33–90.47 E. It is an Overpass extract taken
+on 2026-12-04, simplified and clipped by `scripts/build_basemap.py` (query in `web/vendor/BASEMAP.md`,
+SHA-256 in `web/vendor/SOURCES.md`). Data © OpenStreetMap contributors, ODbL 1.0; the map shows the
+credit. It is **background only**: no role, rule or score reads it, and DMA areas still come
+from the data pack (2 polygons, 6 `approx` centroids).
 
 ---
 

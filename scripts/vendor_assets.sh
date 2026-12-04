@@ -46,6 +46,12 @@ fetch "https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-bengali@5.1.1/files/no
   row "fonts/jetbrains-mono-latin-500-normal.woff2" "5.1.1" "https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.1" "OFL-1.1"
   row "fonts/noto-sans-bengali-bengali-400-normal.woff2" "5.1.1" "https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-bengali@5.1.1" "OFL-1.1"
   row "fonts/noto-sans-bengali-bengali-500-normal.woff2" "5.1.1" "https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-bengali@5.1.1" "OFL-1.1"
+  # built locally from an OSM extract (scripts/build_basemap.py), not downloaded by this script
+  if [ -f "$VENDOR/dhaka-basemap.geojson" ]; then
+    row "dhaka-basemap.geojson" "OSM extract 2026-12-04" "Overpass API (overpass-api.de), bbox 23.69,90.33,23.89,90.47; built with \`python scripts/build_basemap.py raw.json\`" "ODbL 1.0 · © OpenStreetMap contributors"
+    echo
+    echo "The basemap is built locally, not downloaded as-is: query and build steps in \`BASEMAP.md\`."
+  fi
 } > "$VENDOR/SOURCES.md"
 
 echo "wrote $VENDOR/SOURCES.md"

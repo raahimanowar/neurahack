@@ -44,7 +44,8 @@ Design and build docs: [CONTEXT.md](CONTEXT.md) (brief digest, rubric, scope) ·
 
 - **Docker** with Compose v2 (Docker Desktop on Windows/macOS, or Docker Engine on Linux).
 - ~1 GB disk for the image. No internet is needed at runtime: every UI library and font is
-  vendored, and the map uses no tile server.
+  vendored, and the map uses no tile server: its streets and water come from a committed
+  OpenStreetMap extract (`web/vendor/dhaka-basemap.geojson`, © OpenStreetMap contributors, ODbL).
 - `make` is optional. On Windows, use WSL2 for `make`, or the raw commands below.
 - Python 3.12 only if you want to run the app or tests outside Docker.
 

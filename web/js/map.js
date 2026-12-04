@@ -3,7 +3,9 @@
    Polygons are filled by rank band; degraded DMAs get a hatch pattern made at runtime
    with map.addImage; DMAs without polygons are HTML circle markers labelled "approx".
    Labels are HTML markers, so no glyph files are needed. For a sense of place without
-   tiles it also draws a faint 0.01° grid (about 1.1 km) and a metric scale bar, names each
+   tiles it draws a vendored OpenStreetMap extract of the area (web/vendor/dhaka-basemap.geojson:
+   water, rivers, main roads, rail; built once by scripts/build_basemap.py, loaded from disk,
+   never from the network), a faint 0.01° grid (about 1.1 km) and a metric scale bar, names each
    DMA by its landmark, and shows the data pack's critical sites once zoomed in far enough
    to tell them apart (the `context` member of /api/v1/map). */
 (function () {
@@ -49,6 +51,8 @@
   var GRID_STEP = 0.01; // degrees, about 1.1 km at Dhaka's latitude
   var SITE_GLYPH = { clinic: "+", hospital: "H", school: "S", other: "•" };
   var SITES_MIN_ZOOM = 13.5; // sites are 130–250 m from the DMA centres: a few px below this
+  var DETAIL_MIN_ZOOM = 12.3; // below this the "approx · place" sub-labels would collide
+  var BASEMAP_URL = "vendor/dhaka-basemap.geojson"; // static, same origin: works offline
 
   /* Grid lines covering the bounds plus a margin, snapped to GRID_STEP. */
   function gridLines(b) {
@@ -87,6 +91,7 @@
       return null;
     }
 
+    var legend = document.getElementById("map-legend");
     var state = { ready: false, data: null, selected: null, markers: {}, context: {}, fitted: false, lastJson: "", moved: false, gridded: false };
 
     /* Panels resize with the window; keep the canvas and the default view in step. */
@@ -97,16 +102,32 @@
       }).observe(el);
     }
     map.on("dragstart", function () { state.moved = true; });
-    function siteVisibility() { el.classList.toggle("show-sites", map.getZoom() >= SITES_MIN_ZOOM); }
+    function siteVisibility() {
+      var z = map.getZoom();
+      el.classList.toggle("show-sites", z >= SITES_MIN_ZOOM);
+      el.classList.toggle("compact", z < DETAIL_MIN_ZOOM);
+    }
     map.on("zoom", siteVisibility);
 
     function setup() {
       if (state.ready || !map.isStyleLoaded()) return;
       map.addImage("hatch", hatchImage(cssVar("--stale", "#D9A23A")), { pixelRatio: 2 });
+      map.addSource("basemap", { type: "geojson", data: BASEMAP_URL });
+      var kind = function (k) { return ["==", ["get", "kind"], k]; };
+      map.addLayer({ id: "base-water", type: "fill", source: "basemap", filter: kind("water"),
+        paint: { "fill-color": cssVar("--border", "#262A2E"), "fill-opacity": 1 } });
+      map.addLayer({ id: "base-waterway", type: "line", source: "basemap", filter: kind("waterway"),
+        paint: { "line-color": cssVar("--border", "#262A2E"), "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 15, 5] } });
+      map.addLayer({ id: "base-minor", type: "line", source: "basemap", filter: kind("minor"),
+        paint: { "line-color": cssVar("--border", "#262A2E"), "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 15, 2.5] } });
+      map.addLayer({ id: "base-rail", type: "line", source: "basemap", filter: kind("rail"),
+        paint: { "line-color": cssVar("--text-3", "#6B7178"), "line-width": 1, "line-opacity": 0.5, "line-dasharray": [3, 3] } });
+      map.addLayer({ id: "base-major", type: "line", source: "basemap", filter: kind("major"),
+        paint: { "line-color": cssVar("--border-strong", "#3A3F45"), "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 15, 4.5] } });
       map.addSource("grid", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
         id: "grid", type: "line", source: "grid",
-        paint: { "line-color": cssVar("--border", "#262A2E"), "line-width": 1, "line-opacity": 0.55 }
+        paint: { "line-color": cssVar("--border", "#262A2E"), "line-width": 1, "line-opacity": 0.25 }
       });
       map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), "top-right");
       map.addSource("dmas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -180,7 +201,10 @@
           m.node.className = "map-approx mono" + (p.rank_band === "high" ? " ranked" : "") +
             (p.degraded ? " degraded" : "") + (state.selected === p.dma_id ? " sel" : "");
           m.node.innerHTML = "";
-          m.node.appendChild(document.createTextNode(short));
+          var code = document.createElement("span");
+          code.className = "code";
+          code.textContent = short;
+          m.node.appendChild(code);
           var small = document.createElement("small");
           small.textContent = rank + "approx" + (p.degraded ? " · stale" : "") + (places[p.dma_id] ? " · " + places[p.dma_id] : "");
           m.node.appendChild(small);
@@ -250,7 +274,11 @@
           map.getSource("grid").setData(gridLines(bounds()));
           state.gridded = true;
         }
-        if (!state.fitted) { api.fit(); state.fitted = true; }
+        if (!state.fitted) {
+          if (legend) legend.open = el.clientWidth >= 480; // laid out by now; keep a narrow map visible
+          api.fit();
+          state.fitted = true;
+        }
         siteVisibility();
       },
       fit: function () {

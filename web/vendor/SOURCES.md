@@ -14,3 +14,6 @@ The app never requests a CDN at runtime.
 | `fonts/jetbrains-mono-latin-500-normal.woff2` | 5.1.1 | https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.1 | OFL-1.1 | cb182feeed4d798ff6961d3c79f7026279448fca0676438aaecb21f3fc39553a |
 | `fonts/noto-sans-bengali-bengali-400-normal.woff2` | 5.1.1 | https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-bengali@5.1.1 | OFL-1.1 | 2ce384d15dc802173341b593e2d3a36fb54139944f5a93533f0132f5c84241a6 |
 | `fonts/noto-sans-bengali-bengali-500-normal.woff2` | 5.1.1 | https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-bengali@5.1.1 | OFL-1.1 | e6eadd62bfdf1a881c6d97fbe96ddc1bbd097fde646a716708e327a52534ab73 |
+| `dhaka-basemap.geojson` | OSM extract 2026-12-04 | Overpass API (overpass-api.de), bbox 23.69,90.33,23.89,90.47; built with `python scripts/build_basemap.py raw.json` | ODbL 1.0 · © OpenStreetMap contributors | 95786d36062f261b29dc5d2df7b03f0b4d7140c2625893ffb35a8ca7dd593ea3 |
+
+The basemap is built locally, not downloaded as-is: query and build steps in `BASEMAP.md`.

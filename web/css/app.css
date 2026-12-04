@@ -215,6 +215,8 @@ code { font-size: 11.5px; color: var(--text); }
   font-size: 10px; color: var(--text-3);
 }
 .map .legend span { display: flex; align-items: center; gap: 6px; }
+.map .legend summary { cursor: pointer; color: var(--text-2); list-style-position: inside; }
+.map .legend:not([open]) { padding: 4px 10px; }
 .map .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .map .ctrls { position: absolute; z-index: 5; right: 10px; bottom: 12px; display: flex; flex-direction: column; gap: 5px; }
 .map .ctrls button {
@@ -245,6 +247,15 @@ code { font-size: 11.5px; color: var(--text); }
   font-size: 10px; line-height: 1; cursor: default;
 }
 #map .map-site { visibility: hidden; }
+.map-approx .code { white-space: nowrap; }
+#map.compact .map-approx small, #map.compact .map-label small { display: none; }
+#map.compact .map-approx { width: 10px; height: 10px; }
+#map.compact .map-approx .code {
+  position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+  font-size: 9px; color: var(--text-2); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+}
+#map.compact .map-label { font-size: 11px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.map .credit { position: absolute; z-index: 5; right: 10px; top: 34px; font-size: 9px; color: var(--text-3); }
 #map.show-sites .map-site { visibility: visible; }
 .map-label small { display: block; font-size: 9px; color: var(--text-3); text-align: center; font-family: Inter, sans-serif; }
 .map .maplibregl-ctrl-scale {

@@ -47,6 +47,24 @@ def test_map_is_offline_with_hatch_and_approx_markers():
     assert "context.sites" in script and "context.landmarks" in script and "SITES_MIN_ZOOM" in script
 
 
+
+def test_basemap_is_vendored_offline_and_credited():
+    """The only geography is a committed OSM extract loaded from disk (no tiles, no network)."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    data = json.loads((root / "web" / "vendor" / "dhaka-basemap.geojson").read_text(encoding="utf-8"))
+    kinds = {f["properties"]["kind"] for f in data["features"]}
+    assert {"water", "waterway", "major", "minor", "rail"} <= kinds
+    assert "OpenStreetMap" in data["attribution"]
+    assert (root / "web" / "vendor" / "dhaka-basemap.geojson").stat().st_size < 1_000_000
+    script = _read("js/map.js")
+    assert '"vendor/dhaka-basemap.geojson"' in script
+    assert "{z}" not in script and '"raster"' not in script  # no tile source of any kind
+    assert "OpenStreetMap contributors" in _read("index.html")
+    assert "dhaka-basemap.geojson" in (root / "web" / "vendor" / "SOURCES.md").read_text(encoding="utf-8")
+
+
 def test_ops_page_toggles_go_through_admin_with_session_token():
     script = _read("js/ops.js") + _read("ops.html")
     for marker in ("/admin/", "sessionStorage", "role:", "intel", "db_readonly", "restore", "reset",

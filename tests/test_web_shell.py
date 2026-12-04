@@ -19,6 +19,7 @@ EXPECTED_ASSETS = (
     "fonts/jetbrains-mono-latin-500-normal.woff2",
     "fonts/noto-sans-bengali-bengali-400-normal.woff2",
     "fonts/noto-sans-bengali-bengali-500-normal.woff2",
+    "dhaka-basemap.geojson",
 )
 
 
