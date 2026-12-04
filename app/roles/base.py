@@ -48,3 +48,13 @@ def output(role: str, dma_id: str, *, score: float, c_base: float, quality: floa
     return RoleOutput(role=role, dma_id=dma_id, status="degraded" if quality < 1.0 else "ok",
                       score=round(clip(score), 4), confidence=round(clip(c_base * quality), 4),
                       pattern=pattern, evidence=evidence, data_as_of=data_as_of, version=version)
+
+
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in metres."""
+    import math
+
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371000.0 * math.asin(math.sqrt(a))
