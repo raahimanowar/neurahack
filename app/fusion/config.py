@@ -77,6 +77,7 @@ WO_SLA_URGENT_H = 48.0
 WO_SLA_BONUS = 0.2
 WO_TYPES = ("suspected_leak", "pressure_survey")
 WO_OPEN_STATUSES = ("open", "assigned", "in_progress", "escalated")
+PRESSURE_STRESS_MIN = 0.3      # pattern pressure_stress when the pressure term ≥ 0.3
 HYDRAULIC_C_BASE = 0.8
 FEED_QUALITY = {"live": 1.0, "stale": 0.4, "offline": 0.25, None: 0.5}  # None = no sensor
 

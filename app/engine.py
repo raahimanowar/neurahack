@@ -174,9 +174,11 @@ def _run_roles(view: ObservationView, roles: dict[str, Callable], disabled: set[
         for dma_id in view.dmas:
             out = result.get(dma_id) if why is None else None
             outputs[dma_id][role] = out or _unavailable(role, dma_id, why or "no output for this DMA")
-        statuses = {o[role].status for o in outputs.values()}
-        role_state[role] = ("unavailable" if statuses == {"unavailable"}
-                            else "degraded" if "degraded" in statuses else "ok")
+        # Role health, not input quality: per-DMA quality (stale feed, no sensor) shows in each
+        # DMA's factor; the role itself is "degraded" only if it ran but left some DMAs without output.
+        statuses = [o[role].status for o in outputs.values()]
+        role_state[role] = ("unavailable" if all(st == "unavailable" for st in statuses)
+                            else "degraded" if any(st == "unavailable" for st in statuses) else "ok")
         if role_state[role] != "unavailable":
             versions[role] = next(o[role].version for o in outputs.values() if o[role].status != "unavailable")
     return outputs, role_state, versions

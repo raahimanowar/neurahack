@@ -131,18 +131,23 @@ def _process(entity: str, loaded: Loaded, source: str, conn: sqlite3.Connection,
                            f"rejected {result.rejected})")
 
 
-def ingest_file(path: str | os.PathLike, source: str, conn: sqlite3.Connection | None = None) -> IngestResult:
-    """Ingest one file and return what happened. Never raises for bad input files."""
+def ingest_file(path: str | os.PathLike, source: str, conn: sqlite3.Connection | None = None, *,
+                display_name: str | None = None) -> IngestResult:
+    """Ingest one file and return what happened. Never raises for bad input files.
+
+    ``display_name`` is the name shown in ``ingest_run``, reject rows and logs (e.g. the original
+    upload name when the route saved the bytes to a temp file). Defaults to the file's own name.
+    """
     if not SOURCE_RE.match(source):
         raise ValueError(f"invalid source {source!r}")  # caller bug, not bad data
     p = Path(path)
-    result = IngestResult(file=p.name, source=source)
+    result = IngestResult(file=Path(display_name).name if display_name else p.name, source=source)
     own_conn = conn is None
     if own_conn:
         conn = connect()
         init_db(conn)
     run_id = conn.execute(
-        "INSERT INTO ingest_run(file, source, started_at) VALUES (?,?,?)", (p.name, source, _now())
+        "INSERT INTO ingest_run(file, source, started_at) VALUES (?,?,?)", (result.file, source, _now())
     ).lastrowid
     result.run_id = run_id
     try:

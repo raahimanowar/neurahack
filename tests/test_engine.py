@@ -37,7 +37,8 @@ def out(role, dma, s, c, status="ok", **ev):
 
 def fixed_roles(table: dict[str, dict[str, tuple[float, float]]]):
     """Fake roles returning fixed (score, confidence) per DMA: {role: {dma: (s, c)}}."""
-    return {role: (lambda view, role=role, rows=rows: {d: out(role, d, s, c) for d, (s, c) in rows.items()})
+    # Like real roles, cover every DMA in the view (unlisted DMAs: no signal, c 0.5).
+    return {role: (lambda view, role=role, rows=rows: {d: out(role, d, *rows.get(d, (0.0, 0.5))) for d in view.dmas})
             for role, rows in table.items()}
 
 
@@ -147,6 +148,18 @@ def test_engine_admin_toggles(db):
     assert "disabled by admin toggle" in " ".join(gul.caveats)
     allx = engine.recompute("t", conn=db, as_of=AS_OF, disabled={"intel"}, roles=fixed_roles(CALIBRATION))
     assert set(allx.roles.values()) == {"unavailable"}  # A-19 adds the fallback ranker on top
+
+
+def test_engine_role_status_is_role_health_not_input_quality(db):
+    """A role that runs for every DMA is 'ok' even if some DMAs have degraded inputs; partial output → 'degraded'."""
+    def mixed(view):
+        return {d: out("hydraulic", d, 0.1, 0.4, status="degraded" if i % 2 else "ok")
+                for i, d in enumerate(view.dmas)}
+
+    def partial(view):
+        return {d: out("reports", d, 0.1, 0.5) for d in list(view.dmas)[:3]}
+    snap = engine.recompute("t", conn=db, as_of=AS_OF, disabled=set(), roles={"hydraulic": mixed, "reports": partial})
+    assert (snap.roles["hydraulic"], snap.roles["reports"], snap.roles["temporal"]) == ("ok", "degraded", "unavailable")
 
 
 def test_engine_uses_b02_clock_and_state_by_default(db):
