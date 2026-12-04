@@ -85,7 +85,7 @@ The roles are **separate modules with a shared contract** (`app/roles/*.py`). Th
   - DHN-003: the 11-30 billing row is history. Newest (12-01) is normal → **not flagged**.
   - Scenario B overlay (12-01T18:00, flat) becomes DHN-003's newest → still flat.
   - Scenario A: JTR-002 newest = 12-02 billing row → `billing_artifact` **while it is newest**; a later normal row clears it.
-  - Scenario E: GUL-014 newest = 12-02 normalize row → uplift gone → rank drops.
+  - Scenario E: GUL-014 newest = 12-02 normalize row → uplift gone → priority falls ≈ 85 % (0.54 → 0.08); it stays #2 only because the other DMAs are near 0.
 
 ### 3.2 Simulated clock
 - `as_of` comes from `app.clock`: env `AS_OF` (default `2025-12-01T18:00:00Z`), changeable via `POST /api/v1/clock`. It is persisted in the `system_state` table so it survives restart.
@@ -271,10 +271,11 @@ Priority uses signal strength. Confidence uses input reliability. A stale DMA th
 | — | always | confidence = min(confidence, 0.9) |
 | F8 | confidence < 0.6 | `review_required`; next step must be "verify", never "dispatch" |
 | F9 | global | no `auto_dispatch` field; crew assignment is a suggestion |
+| F10 | ranker (owner decision, A-17): neighbouring priorities within `TIE_EPS` 0.01 | larger estimated lost volume (`excess_loss_kl`) ranks first; `F10` added to both items' `fusion_trace` ("same suspicion → the bigger leak first") |
 
 ### 6.6 Calibration on the pack data (asserted in tests with tolerances)
 
-> **Status: expected values, not yet measured in code.** They were computed with a standalone script against the pack. The dedup numbers used a plain-Python copy of sklearn's TF-IDF defaults. When R3 (A-14) and fusion (A-17) are built, `eval/calibration.py` (A-24) must measure them. If anything differs, update `app/fusion/config.py` **and** this section in the same commit, and log it in TASKS.md "Decisions".
+> **Status: measured in code (A-17, `python -m eval.calibration`, policy-1.1).** Each case runs on its own freshly seeded temporary DB. Differences from the first (script-based) estimates are noted below the table and in TASKS.md "Decisions".
 
 | Case | priority | confidence | Outcome |
 |------|---------:|-----------:|---------|
@@ -284,11 +285,15 @@ Priority uses signal strength. Confidence uses input reliability. A stale DMA th
 | **C** GUL-014 | ≈ 0.51 (keeps place) | ≈ 0.33 → **low** | Capped, review, caveat 14:32Z |
 | **C** MDP-007 | ≈ 0.54 | ≈ 0.40 → **cap 0.35** | Capped, review, caveat 10:05Z |
 | **A** JTR-002 | × 0.1 | — | Unranked artifact |
-| **E** GUL-014 | ≈ 0.08 | — | Drops out of the top 2 |
+| **E** GUL-014 | ≈ 0.08 (measured 0.083) | 0.80 | Priority falls ≈ 85 % (0.54 → 0.08); still #2 numerically because the other DMAs are near 0; next step becomes a pressure survey (PE-4401 is still open) |
+
+**Measured (policy-1.1):** Fresh MDP-007 0.537 / 0.84 **#1** · Fresh GUL-014 0.537 / 0.90 **#2** (F4, F10) · B DHN-003 0.108 / 0.50 (F3, F8), #3 · C GUL-014 0.537 / 0.33 (F5, F8) · C MDP-007 0.537 / 0.35 (F5, F8) · A JTR-002 0.003, unranked (F1) · D MDP-007 `multi_cause` (F7) · E GUL-014 0.083.
+
+**Why GUL ≈ MDP before F10:** the temporal role adds the IsolationForest bonus (+0.05, §6.3) on GUL-014's outlier day, so GUL's temporal score is 0.747 (the first estimate omitted the bonus). Both DMAs land at ≈ 0.537; the owner chose rule **F10** (lost volume decides near-ties) → MDP-007 (150 kL/d) #1, GUL-014 (37 kL/d) #2.
 
 The MDP-007 vs GUL-014 margin is small (≈ 0.54 vs 0.51) and depends on the generated baseline noise. **Tests assert that {MDP-007, GUL-014} are the top 2** (MDP-007 expected #1, logged but not asserted), plus all the threshold properties. Any weight change must re-run this table (`eval/calibration.py`).
 
-Dedup sensitivity (expected, from the standalone script; verify in A-14): threshold 0.8 → 6 unique, 0.7 → 5, 0.6 → 4. F3 needs ≥ 3, so it fires across the plausible range. Tests pin **exactly 6** (and the cluster membership) at the configured values; GUL-014's 3 reports → 2 unique ({1001, 1003}, {1002}).
+Dedup sensitivity (measured with scikit-learn in A-14): threshold 0.8 → 6 unique, 0.7 → 6, 0.6 → 4, 0.5 → 3. F3 needs ≥ 3, so it fires across the plausible range. Tests pin **exactly 6** (and the cluster membership) at the configured values; GUL-014's 3 reports → 2 unique ({1001, 1003}, {1002}).
 
 ### 6.7 Output (per DMA)
 ```json
@@ -312,8 +317,8 @@ Dedup sensitivity (expected, from the standalone script; verify in A-14): thresh
   "alternatives": ["DMA review", "Wait for live pressure"],
   "suggested_crew": "CREW-N1",
   "case_id": "CASE-WO-8831",
-  "fusion_trace": ["F4", "F5", "F8"],
-  "policy_version": "policy-1.0",
+  "fusion_trace": ["F5", "F8", "F10"],
+  "policy_version": "policy-1.1",
   "model_versions": {"temporal": "1.0", "hydraulic": "1.0", "reports": "1.0", "impact": "1.0"}
 }
 ```
@@ -692,7 +697,7 @@ neurahack/
 ### 16.1 End-to-end flows (PDF §9: show ≥ 2)
 | Flow | detect | explain | prioritize | assign | monitor | recover |
 |------|--------|---------|------------|--------|---------|---------|
-| **1 · GUL-014 leak** | night flow +18%, loss widening, reports, open WO | case card EN/BN, evidence, caveats | #2 behind MDP-007, suggested CREW-N1 | coordinator assigns CREW-N1 to CASE-WO-8831 → crew acknowledges | Replay C → stale, conf capped, review | Replay E → WO closed `leak_repaired`, case closed, rank drops |
+| **1 · GUL-014 leak** | night flow +18%, loss widening, reports, open WO | case card EN/BN, evidence, caveats | #2 behind MDP-007, suggested CREW-N1 | coordinator assigns CREW-N1 to CASE-WO-8831 → crew acknowledges | Replay C → stale, conf capped, review | Replay E → WO closed `leak_repaired`, case closed, priority drops ≈ 85 % |
 | **2 · DHN-003 report flood** | Replay B → 10 reports → 1 incident | "reports only, metrics flat" disagreement | below metric-backed loss, `review_required`, verify first | auto-case → assigned to acoustic verify (CREW-N1 2nd job) | crew/analyst updates | analyst closes `false_positive_reports` → documented false positive |
 
 Both flows are scripted in `docs/DEMO_SCRIPT.md` and covered by `tests/test_scenarios.py`.
@@ -718,7 +723,7 @@ Every scenario test starts from `reset`.
 | **B** | DHN-003 `report_driven`, confidence ≤ 0.5, `review_required`, rank below GUL-014 and MDP-007 |
 | **C** | GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` = last_live_at, metric `ts` unchanged, temporal factor `degraded` |
 | **B→C and C→B** | `canonical_snapshot()` hashes are equal, and both properties hold |
-| **E** | CASE-WO-8831 closed via `system:wo_sync`, owner preserved, resolution in audit, GUL-014 rank drops; re-replay adds no audit row |
+| **E** | CASE-WO-8831 closed via `system:wo_sync`, owner preserved, resolution in audit, GUL-014 priority drops ≈ 85 %; re-replay adds no audit row |
 | D | MDP-007 newest = 12-03 → `multi_cause` (new pattern vs. the fresh state); after the 12-02 row alone it is still not multi-cause |
 | F6 / fallback | disable a role → confidence × 0.8 + caveat; disable intel → `mode=fallback`, all review |
 | no auto-dispatch | no `auto_dispatch` key anywhere in the API output |

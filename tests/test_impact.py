@@ -82,8 +82,15 @@ def test_impact_never_enters_confidence_but_scales_priority(seeded_db):
     assert {d for d, _, _ in top[:2]} == {"DMA-MDP-007", "DMA-GUL-014"}
     gul = next(a for a in snap.items if a.dma_id == "DMA-GUL-014")
     assert gul.factors["impact"].score == pytest.approx(0.59, abs=0.01)
+    from app.obs.view import build_view
+    from app.roles import load_all
+    roles = load_all()
+    v = build_view(seeded_db, AS_OF)
+    outs = {r: roles[r](v)["DMA-GUL-014"] for r in roles}
+    low = {**outs, "impact": outs["impact"].model_copy(update={"confidence": 0.1, "score": 1.0})}
+    assert aggregate(low).confidence == pytest.approx(aggregate(outs).confidence)  # impact not in confidence
+    assert aggregate(low).priority > aggregate(outs).priority                         # but it scales priority
     without = engine.recompute("t", conn=seeded_db, as_of=AS_OF, disabled={"role:impact"})
     gul2 = next(a for a in without.items if a.dma_id == "DMA-GUL-014")
-    assert gul2.confidence == pytest.approx(gul.confidence)                    # impact not in confidence
-    assert gul2.priority != gul.priority                                       # but it scales priority
+    assert "F6" in gul2.fusion_trace and gul2.priority != gul.priority        # role down → F6 caveat
     engine.reset_memory()

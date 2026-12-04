@@ -208,9 +208,12 @@ def test_upsert_scenario_e_closes_seeded_case_via_b05(master_db, data_dir):
     n = len(audit)
     assert ingest_file(upd, "scenario_e", conn=db).unchanged == 1                       # re-replay …
     assert db.execute("SELECT COUNT(*) FROM case_audit WHERE case_id='CASE-WO-8831'").fetchone()[0] == n  # … no new audit
+    # the rest of Scenario E: metrics normalize, so no new auto-case opens for GUL-014
+    ingest_file(data_dir / "scenarios/scenario_e_case_closure/dma_metrics_normalize.csv", "scenario_e", conn=db)
     engine.reset_memory()
     engine.recompute("t", conn=db, as_of=datetime.fromisoformat("2025-12-02T00:00:00+00:00"), disabled=set(), roles={})
     assert engine.dma_detail("DMA-GUL-014").case.state == "closed"           # B-05 case_summary in A-12 detail
+    assert not db.execute("SELECT 1 FROM cases WHERE case_id LIKE 'CASE-DMA-GUL-014-%'").fetchone()
     engine.reset_memory()
 
 
