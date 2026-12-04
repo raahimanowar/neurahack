@@ -236,11 +236,12 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): `curl -i localhost:8000/api/v1/queue` shows `X-Policy-Version` + `X-Snapshot-Version`; `/map` has 2 Polygon + 6 Point features; `/dma/DMA-GUL-014`, `/system` return JSON
   - Review: T1 PASS (`python -m pytest tests/test_api.py -q` → 7 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 188 passed, 1 deselected); T4 PASS (unknown DMA → clean 404, no snapshot → clean 503, no stack traces). T3 SKIP by agent — curl/live stack not run (Docker daemon stopped); owner approved. Snapshot source is B-04's fixture until A-12's engine is merged into this branch.
   - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
-- [ ] **B-07** · Health + metrics — `/health`, `/metrics`
+- [x] **B-07** · Health + metrics — `/health`, `/metrics`
   - Deps: B-02, A-12 · Ref: ARCH §10, §12
   - Accept: `/health` 503 until the first snapshot, then 200 with DB, seed, `as_of`, roles, mode, versions, admin-token state; compose healthcheck goes healthy; save a sample `/health` response and a `/metrics` excerpt for `docs/OBSERVABILITY.md`
   - Check (human): `curl -i /health` → 503 before the first snapshot, 200 after · `docker compose ps` healthy · `/metrics` lists the ARCH §12 names
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_health.py -q` → 5 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 193 passed, 1 deselected); T4 PASS (no snapshot → 503, DB error → 503 with no traceback, degraded roles still 200). T3 SKIP by agent — live `docker compose ps healthy` not run (Docker daemon stopped); owner approved. Sample `/health` and `/metrics` excerpts saved in `docs/OBSERVABILITY.md`; its Resilience section remains for B-19.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
 - [ ] **B-08** · Ingest routes — `app/routes/ingest.py`
   - Deps: A-04 (`ingest_file`) · Ref: ARCH §10, §5.1
   - Accept: upload ≤ 5 MB, `.csv`/`.json` only; returns `{entity, accepted, unchanged, rejected, warnings, rejects[]}`; runs + rejects listing
