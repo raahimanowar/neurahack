@@ -94,6 +94,20 @@ def test_map_has_two_polygons_and_approx_points(tmp_db, monkeypatch):
     assert any(f["properties"]["rank_band"] == "high" for f in features)
 
 
+def test_map_carries_sites_and_landmarks_for_orientation(tmp_db, monkeypatch):
+    _seed(tmp_db)
+    tmp_db.execute("INSERT INTO critical_site VALUES('SITE-001','Community Clinic','clinic',"
+                   "'DMA-GUL-014',23.7551,90.3695)")
+    tmp_db.execute("INSERT INTO landmark VALUES('LM-001','Beribadh','Beribadh|বেড়িবাঁধ',"
+                   "'DMA-GUL-014',23.7563,90.3689)")
+    payload = _client(tmp_db, monkeypatch).get("/api/v1/map").json()
+    assert payload["type"] == "FeatureCollection"
+    assert payload["context"]["sites"] == [{"id": "SITE-001", "name": "Community Clinic", "type": "clinic",
+                                            "dma_id": "DMA-GUL-014", "lon": 90.3695, "lat": 23.7551}]
+    assert [lm["name"] for lm in payload["context"]["landmarks"]] == ["Beribadh"]
+    assert "aliases" not in payload["context"]["landmarks"][0]
+
+
 def test_map_marks_degraded_dma_under_fixture_c(tmp_db, monkeypatch):
     _seed(tmp_db)
     payload = _client(tmp_db, monkeypatch, "c").get("/api/v1/map").json()

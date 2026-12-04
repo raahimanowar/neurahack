@@ -91,6 +91,8 @@
         <span><i style="background:var(--loss)"></i>ranked · suspected loss</span>
         <span><i class="hatch" style="border:1px solid var(--stale)"></i>stale / degraded feed</span>
         <span><i style="border:1px dashed var(--border-strong)"></i>approx. area (no polygon)</span>
+        <span><i class="map-site mono" style="width:12px;height:12px;font-size:8px">+</i>critical site (+ clinic · S school · H hospital) · zoom in</span>
+        <span><i style="border-top:1px solid var(--border);border-left:1px solid var(--border);border-radius:0"></i>grid 0.01° ≈ 1.1 km</span>
       </div>
       <div class="ctrls">
         <button title="zoom in" @click="map && map.zoom(1)">+</button>

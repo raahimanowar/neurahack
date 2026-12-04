@@ -42,6 +42,9 @@ def test_map_is_offline_with_hatch_and_approx_markers():
     assert "addImage" in script and "fill-pattern" in script
     assert "approx" in script and "sources: {}" in script
     assert "/map" in script
+    # orientation without tiles: grid, metric scale bar, critical sites and landmarks
+    assert "ScaleControl" in script and '"grid"' in script
+    assert "context.sites" in script and "context.landmarks" in script and "SITES_MIN_ZOOM" in script
 
 
 def test_ops_page_toggles_go_through_admin_with_session_token():

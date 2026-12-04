@@ -33,7 +33,8 @@ def _band(item) -> str:
 @router.get("/map")
 def map_data() -> dict:
     """GeoJSON: 2 real polygons + `approx` centroid points, with rank band and the
-    per-DMA degraded flag (stale/offline pressure feed or frozen evidence, §3.4)."""
+    per-DMA degraded flag (stale/offline pressure feed or frozen evidence, §3.4),
+    plus `context` (critical sites and landmarks) for orientation."""
     features = []
     own = db.connect()
     try:
@@ -66,6 +67,23 @@ def map_data() -> dict:
                 },
                 "geometry": geom,
             })
+        context = _context(own)
     finally:
         own.close()
-    return {"type": "FeatureCollection", "features": features}
+    # `context` is a GeoJSON foreign member: offline reference points (critical sites,
+    # landmarks) so the map has a sense of place without basemap tiles.
+    return {"type": "FeatureCollection", "features": features, "context": context}
+
+
+def _context(own) -> dict:
+    sites = [
+        {"id": r["site_id"], "name": r["name"], "type": r["site_type"], "dma_id": r["dma_id"],
+         "lon": r["lon"], "lat": r["lat"]}
+        for r in own.execute("SELECT * FROM critical_site ORDER BY site_id")
+    ]
+    landmarks = [
+        {"id": r["landmark_id"], "name": r["landmark"], "dma_id": r["dma_id"],
+         "lon": r["lon"], "lat": r["lat"]}
+        for r in own.execute("SELECT * FROM landmark ORDER BY landmark_id")
+    ]
+    return {"sites": sites, "landmarks": landmarks}

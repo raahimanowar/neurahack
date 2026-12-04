@@ -2,7 +2,10 @@
    MapLibre with no basemap tiles: a background layer plus DMA layers from /api/v1/map.
    Polygons are filled by rank band; degraded DMAs get a hatch pattern made at runtime
    with map.addImage; DMAs without polygons are HTML circle markers labelled "approx".
-   Labels are HTML markers, so no glyph files are needed. Cuttable per TASKS.md. */
+   Labels are HTML markers, so no glyph files are needed. For a sense of place without
+   tiles it also draws a faint 0.01° grid (about 1.1 km) and a metric scale bar, names each
+   DMA by its landmark, and shows the data pack's critical sites once zoomed in far enough
+   to tell them apart (the `context` member of /api/v1/map). */
 (function () {
   "use strict";
 
@@ -43,6 +46,24 @@
     return [x / ring.length, y / ring.length];
   }
 
+  var GRID_STEP = 0.01; // degrees, about 1.1 km at Dhaka's latitude
+  var SITE_GLYPH = { clinic: "+", hospital: "H", school: "S", other: "•" };
+  var SITES_MIN_ZOOM = 13.5; // sites are 130–250 m from the DMA centres: a few px below this
+
+  /* Grid lines covering the bounds plus a margin, snapped to GRID_STEP. */
+  function gridLines(b) {
+    var pad = 0.05;
+    var w = Math.floor((b.getWest() - pad) / GRID_STEP) * GRID_STEP, e = b.getEast() + pad;
+    var s = Math.floor((b.getSouth() - pad) / GRID_STEP) * GRID_STEP, n = b.getNorth() + pad;
+    var lines = [], x, y;
+    for (x = w; x <= e; x += GRID_STEP) lines.push([[x, s], [x, n]]);
+    for (y = s; y <= n; y += GRID_STEP) lines.push([[w, y], [e, y]]);
+    return {
+      type: "FeatureCollection",
+      features: lines.map(function (c) { return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: c } }; })
+    };
+  }
+
   function mount(containerId, onSelect) {
     var el = document.getElementById(containerId);
     if (!el || !window.maplibregl) return null;
@@ -66,7 +87,7 @@
       return null;
     }
 
-    var state = { ready: false, data: null, selected: null, markers: {}, fitted: false, lastJson: "", moved: false };
+    var state = { ready: false, data: null, selected: null, markers: {}, context: {}, fitted: false, lastJson: "", moved: false, gridded: false };
 
     /* Panels resize with the window; keep the canvas and the default view in step. */
     if (window.ResizeObserver) {
@@ -76,10 +97,18 @@
       }).observe(el);
     }
     map.on("dragstart", function () { state.moved = true; });
+    function siteVisibility() { el.classList.toggle("show-sites", map.getZoom() >= SITES_MIN_ZOOM); }
+    map.on("zoom", siteVisibility);
 
     function setup() {
       if (state.ready || !map.isStyleLoaded()) return;
       map.addImage("hatch", hatchImage(cssVar("--stale", "#D9A23A")), { pixelRatio: 2 });
+      map.addSource("grid", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "grid", type: "line", source: "grid",
+        paint: { "line-color": cssVar("--border", "#262A2E"), "line-width": 1, "line-opacity": 0.55 }
+      });
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), "top-right");
       map.addSource("dmas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       var polygons = ["==", ["geometry-type"], "Polygon"];
       map.addLayer({
@@ -118,8 +147,17 @@
     map.on("load", setup);
     setTimeout(function () { setup(); map.triggerRepaint(); }, 50);
 
+    function placeNames() {
+      var names = {};
+      ((state.data && state.data.context && state.data.context.landmarks) || []).forEach(function (l) {
+        if (!names[l.dma_id]) names[l.dma_id] = l.name;
+      });
+      return names;
+    }
+
     function drawMarkers(features) {
       var seen = {};
+      var places = placeNames();
       features.forEach(function (f) {
         var p = f.properties;
         var at = centroid(f);
@@ -144,11 +182,16 @@
           m.node.innerHTML = "";
           m.node.appendChild(document.createTextNode(short));
           var small = document.createElement("small");
-          small.textContent = rank + "approx" + (p.degraded ? " · stale" : "");
+          small.textContent = rank + "approx" + (p.degraded ? " · stale" : "") + (places[p.dma_id] ? " · " + places[p.dma_id] : "");
           m.node.appendChild(small);
         } else {
           m.node.className = "map-label mono" + (state.selected === p.dma_id ? " sel" : "");
           m.node.textContent = rank + short + (p.degraded ? " · stale" : "");
+          if (places[p.dma_id]) {
+            var place = document.createElement("small");
+            place.textContent = places[p.dma_id];
+            m.node.appendChild(place);
+          }
         }
         m.node.title = (p.name || p.dma_id) + (p.approx ? " · approximate location" : "") +
           (p.degraded ? " · degraded feed" : "") + (p.confidence_label ? " · confidence " + p.confidence_label : "");
@@ -156,6 +199,34 @@
       Object.keys(state.markers).forEach(function (id) {
         if (!seen[id]) { state.markers[id].marker.remove(); delete state.markers[id]; }
       });
+    }
+
+    /* Critical sites: static reference points, drawn once and kept; shown from SITES_MIN_ZOOM. */
+    function drawContext(context) {
+      if (!context) return;
+      (context.sites || []).forEach(function (s) {
+        if (state.context["s:" + s.id]) return;
+        var wrap = document.createElement("div");
+        var node = document.createElement("span");
+        node.className = "map-site mono";
+        node.textContent = SITE_GLYPH[s.type] || SITE_GLYPH.other;
+        node.title = s.name + " · " + s.type + " · " + s.dma_id.replace(/^DMA-/, "");
+        wrap.appendChild(node);
+        state.context["s:" + s.id] = new maplibregl.Marker({ element: wrap }).setLngLat([s.lon, s.lat]).addTo(map);
+      });
+    }
+
+    function bounds() {
+      var b = new maplibregl.LngLatBounds();
+      state.data.features.forEach(function (f) {
+        var g = f.geometry;
+        if (!g) return;
+        if (g.type === "Point") b.extend(g.coordinates);
+        else (g.type === "Polygon" ? g.coordinates[0] : g.coordinates[0][0]).forEach(function (c) { b.extend(c); });
+      });
+      var ctx = state.data.context || {};
+      (ctx.sites || []).concat(ctx.landmarks || []).forEach(function (p) { b.extend([p.lon, p.lat]); });
+      return b;
     }
 
     var api = {
@@ -174,18 +245,17 @@
         if (!state.data) return;
         map.setFilter("dma-sel", ["all", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "dma_id"], state.selected || ""]]);
         drawMarkers(state.data.features || []);
+        drawContext(state.data.context);
+        if (!state.gridded && state.data.features.length) {
+          map.getSource("grid").setData(gridLines(bounds()));
+          state.gridded = true;
+        }
         if (!state.fitted) { api.fit(); state.fitted = true; }
+        siteVisibility();
       },
       fit: function () {
         if (!state.data || !state.data.features.length) return;
-        var b = new maplibregl.LngLatBounds();
-        state.data.features.forEach(function (f) {
-          var g = f.geometry;
-          if (!g) return;
-          if (g.type === "Point") b.extend(g.coordinates);
-          else (g.type === "Polygon" ? g.coordinates[0] : g.coordinates[0][0]).forEach(function (c) { b.extend(c); });
-        });
-        map.fitBounds(b, { padding: 70, duration: 0, maxZoom: 14 });
+        map.fitBounds(bounds(), { padding: 70, duration: 0, maxZoom: 14 });
       },
       reset: function () { state.moved = false; api.fit(); },
       zoom: function (step) { state.moved = true; map.zoomTo(map.getZoom() + step, { duration: 150 }); }

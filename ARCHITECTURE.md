@@ -432,7 +432,7 @@ system:wo_sync may move any open state → closed (with resolution_code)
 | GET | `/metrics` | Prometheus |
 | GET | `/api/v1/queue` | In-memory snapshot (**load-test target**) |
 | GET | `/api/v1/dma/{id}` | **Precomputed** at recompute (series, role outputs, case). Served from memory. |
-| GET | `/api/v1/map` | GeoJSON (2 polygons + approx centroid points) with rank band + degraded flag |
+| GET | `/api/v1/map` | GeoJSON (2 polygons + approx centroid points) with rank band + degraded flag; `context` member: critical sites and landmarks (orientation only, no tiles) |
 | POST | `/api/v1/ingest/upload` | → `{entity, accepted, unchanged, rejected, warnings, rejects[]}` |
 | GET | `/api/v1/ingest/runs`, `/api/v1/ingest/runs/{id}/rejects` | |
 | POST | `/api/v1/scenarios/{a..e}/replay` | Idempotent; returns counts + new `as_of` |
