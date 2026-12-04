@@ -127,6 +127,11 @@ class QueueSnapshot(Contract):
     items: list[FusedAssessment] = Field(default_factory=list)  # ranked
     unranked: list[FusedAssessment] = Field(default_factory=list)  # artifacts etc.
     recompute_ms: float | None = None  # volatile
+    # The failure toggles this snapshot was computed with. The snapshot is the single
+    # source of truth for "what state is the queue in": `mode` and `roles` are derived
+    # from these, so a reader that reports them together can never show a mode from one
+    # generation next to the toggles of another.
+    toggles: list[str] = Field(default_factory=list)
 
 
 class SeriesPoint(Contract):

@@ -49,7 +49,7 @@ def health_payload() -> dict:
         "policy_version": snapshot.policy_version if snapshot else None,
         "model_versions": snapshot.model_versions if snapshot else {},
         "admin_token": config.admin_token_state(),
-        "toggles": state.disabled_targets(),
+        "toggles": snapshot.toggles if snapshot else state.disabled_targets(),
     }
 
 

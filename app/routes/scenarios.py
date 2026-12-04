@@ -25,6 +25,7 @@ async def replay(scenario_id: str) -> dict:
     if result is None:
         raise HTTPException(status_code=503, detail="scenario replay unavailable: not deployed yet")
     payload = result.model_dump(mode="json")
+    payload["ok"] = result.ok  # a property, so model_dump leaves it out
     snap = runtime.snapshot()
     payload["snapshot_version"] = snap.snapshot_version if snap else None
     return payload

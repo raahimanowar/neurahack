@@ -7,34 +7,143 @@
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
-  <div x-data="{ mode: 'normal' }">
-    <header class="status-strip">
-      <strong>NEURAHACK · OPS</strong>
-      <a href="/">Command</a>
-      <span class="mono" x-text="'mode: ' + mode"></span>
-      <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
-    </header>
-    <main class="pane">
-      <h2>Health</h2>
-      <div class="cards">
-        <div class="card">API · <span class="placeholder">B-07</span></div>
-        <div class="card">DB · <span class="placeholder">B-07</span></div>
-        <div class="card">Roles 4/4 · <span class="placeholder">B-07</span></div>
-      </div>
-      <h2>Failure toggles</h2>
-      <p>
-        <button>Disable role…</button>
-        <button>Disable intelligence → fallback</button>
-        <button>Simulate DB read-only</button>
-        <button class="primary">Restore all</button>
-        <button>Reset to baseline</button>
-      </p>
-      <h2>Load test</h2>
-      <p class="placeholder mono">p50 / p95 / p99 and error rate appear here (B-16).</p>
-    </main>
+<body x-data="opsApp()" x-init="init()">
+  <header class="status-strip">
+    <strong>NEURAHACK · OPS</strong>
+    <a href="/">Command</a>
+    <span class="mono" x-text="'mode: ' + mode"></span>
+    <span class="mono" x-text="'as_of ' + (system ? system.as_of : '—')"></span>
+    <span class="mono" x-text="'snapshot ' + (system ? system.snapshot_version : '—')"></span>
+    <span class="mono" x-text="'policy ' + (system ? system.policy_version : '—')"></span>
+    <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
+  </header>
+
+  <div class="fallback-banner hatch" x-show="mode === 'fallback'">
+    Fallback ranking · manual review · no auto-dispatch
   </div>
-  <script defer src="vendor/alpine.min.js"></script>
+
+  <main class="pane">
+    <h2>Health</h2>
+    <div class="cards">
+      <div class="card">
+        <strong>API</strong>
+        <div class="mono" x-text="system ? 'ok' : 'unreachable'"></div>
+      </div>
+      <div class="card">
+        <strong>DB</strong>
+        <div class="mono" x-text="system ? (system.seeded ? 'ok · seeded' : 'ok') : 'unreachable'"></div>
+      </div>
+      <div class="card">
+        <strong>Roles</strong>
+        <div class="mono" x-bind:class="rolesOk < 4 ? 'hatch' : ''"
+             x-text="rolesOk + '/4'"></div>
+      </div>
+      <div class="card">
+        <strong>Feeds</strong>
+        <div class="mono" x-bind:class="feedsDown > 0 ? 'hatch' : ''"
+             x-text="feedsDown > 0 ? feedsDown + ' degraded' : 'live'"></div>
+      </div>
+      <div class="card">
+        <strong>Crews</strong>
+        <div class="mono" x-text="crewsOnShift + ' on shift'"></div>
+      </div>
+      <div class="card">
+        <strong>Admin</strong>
+        <div class="mono" x-bind:class="adminEnabled ? '' : 'hatch'"
+             x-text="adminEnabled ? 'enabled' : 'disabled'"></div>
+      </div>
+    </div>
+
+    <h2>Roles</h2>
+    <table>
+      <thead><tr><th>role</th><th>status</th><th>action</th></tr></thead>
+      <tbody>
+        <template x-for="role in roles" :key="role">
+          <tr>
+            <td class="mono" x-text="roleLabel[role]"></td>
+            <td>
+              <span class="chip" x-show="roleStatus(role) === 'ok'">ok</span>
+              <span class="chip stale" x-show="roleStatus(role) === 'degraded'">degraded</span>
+              <span class="chip review" x-show="roleStatus(role) === 'disabled'">disabled</span>
+              <span class="chip artifact" x-show="roleStatus(role) === 'unavailable'">unavailable</span>
+            </td>
+            <td>
+              <button x-show="!isDown(role)" x-bind:disabled="busy"
+                      x-text="'Disable ' + role"
+                      @click="disableRole(role)"></button>
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+
+    <h2>Failure toggles</h2>
+    <p>
+      <label>Admin token
+        <input type="password" x-model="token" placeholder="X-Admin-Token" size="24">
+      </label>
+    </p>
+    <p>
+      <button x-bind:disabled="busy" x-text="isIntelDown() ? 'Intelligence disabled' : 'Disable intelligence → fallback'"
+              @click="disableIntel()"></button>
+      <button x-bind:disabled="busy" x-text="isReadOnly() ? 'DB read-only' : 'Simulate DB read-only'"
+              @click="readOnly()"></button>
+      <button class="primary" x-bind:disabled="busy" @click="restore()">Restore all</button>
+      <button x-bind:disabled="busy" @click="reset()">Reset to baseline</button>
+    </p>
+
+    <h2>Active toggles</h2>
+    <p>
+      <template x-for="target in toggles" :key="target">
+        <span class="chip stale" x-text="target"></span>
+      </template>
+      <span class="placeholder" x-show="!toggles.length">none</span>
+    </p>
+
+    <h2>Feeds</h2>
+    <table>
+      <thead><tr><th>sensor</th><th>dma</th><th>status</th><th>last live</th></tr></thead>
+      <tbody>
+        <template x-for="feed in (system ? system.feeds : [])" :key="feed.sensor_id">
+          <tr>
+            <td class="mono" x-text="feed.sensor_id"></td>
+            <td class="mono" x-text="feed.dma_id"></td>
+            <td>
+              <span class="chip" x-show="feed.feed_status === 'live'">live</span>
+              <span class="chip stale" x-show="feed.feed_status !== 'live'" x-text="feed.feed_status"></span>
+            </td>
+            <td class="mono" x-text="feed.last_live_at"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+
+    <h2>Crews</h2>
+    <table>
+      <thead><tr><th>crew</th><th>type</th><th>status</th><th>jobs</th></tr></thead>
+      <tbody>
+        <template x-for="crew in (system ? system.crews : [])" :key="crew.crew_id">
+          <tr>
+            <td class="mono" x-text="crew.crew_id"></td>
+            <td x-text="crew.crew_type"></td>
+            <td>
+              <span class="chip" x-show="crew.status === 'on_shift'">on shift</span>
+              <span class="chip artifact" x-show="crew.status !== 'on_shift'" x-text="crew.status"></span>
+            </td>
+            <td class="mono" x-text="crew.suggested_jobs + '/' + crew.max_jobs_per_shift"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+
+    <h2>Model versions</h2>
+    <p class="mono" x-text="system ? JSON.stringify(system.model_versions) : '—'"></p>
+  </main>
+
+  <div class="toast" x-show="toast" x-text="toast"></div>
+
   <script src="js/api.js"></script>
+  <script src="js/ops.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
 </body>
 </html>

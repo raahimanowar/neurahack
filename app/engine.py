@@ -47,6 +47,12 @@ def current() -> QueueSnapshot | None:
 
     Dev only (PLAN.md §3.4): with ``ENGINE_FIXTURE=fresh|b|c|fallback`` set, B-04's committed
     fixture is returned instead, so the UI can be built before the real engine has data.
+
+    The lock is taken so a reader never sees a half-published snapshot: ``recompute``
+    publishes ``_current`` and ``_details`` together under it, so a reader either gets
+    the previous snapshot whole or the new one whole. Without it, a poll that lands
+    while a recompute is running (the Ops page polls every 3 s) would read the *old*
+    mode and roles and render a stale state.
     """
     try:
         from app.fixtures import current as fixture_current  # B-04
@@ -54,12 +60,14 @@ def current() -> QueueSnapshot | None:
         fixture_current = None
     if fixture_current is not None and (fixture := fixture_current()) is not None:
         return fixture
-    return _current
+    with _lock:
+        return _current
 
 
 def dma_detail(dma_id: str) -> DmaDetail | None:
     """Precomputed detail for one DMA from the last snapshot."""
-    return _details.get(dma_id)
+    with _lock:
+        return _details.get(dma_id)
 
 
 def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: datetime | None = None,
@@ -110,7 +118,8 @@ def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: dat
             snap = QueueSnapshot(
                 snapshot_version=version, as_of=as_of, generated_at=datetime.now(UTC), mode=mode,
                 policy_version=policy, model_versions=versions, roles=role_state,
-                items=ranked, unranked=unranked_items, recompute_ms=round(ms, 2))
+                items=ranked, unranked=unranked_items, recompute_ms=round(ms, 2),
+                toggles=sorted(disabled))
             by_id = {a.dma_id: a for a in [*ranked, *unranked_items]}
             details = {d: _detail(conn, view.dmas[d], by_id[d], outputs[d]) for d in view.dmas}
             conn.execute(
