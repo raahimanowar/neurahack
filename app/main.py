@@ -37,7 +37,7 @@ app = FastAPI(
 def _admin_token_state() -> str:
     if config.ADMIN_TOKEN is None:
         return "disabled"
-    return "insecure" if config.ADMIN_TOKEN == "change-me" else "set"
+    return "insecure" if config.ADMIN_TOKEN == "change-me" else "ok"
 
 
 @app.get("/health")

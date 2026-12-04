@@ -15,6 +15,8 @@ RUN pip install -r requirements.txt
 COPY app/ ./app/
 COPY web/ ./web/
 COPY loadtest/ ./loadtest/
+COPY tests/ ./tests/
+COPY eval/ ./eval/
 
 USER app
 EXPOSE 8000

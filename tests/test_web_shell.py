@@ -68,10 +68,17 @@ def test_tokens_follow_design_palette():
 def test_shell_pages_are_served_offline(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from app import clock
+    from app.db import conn as db
+
     from app.main import app
 
-    monkeypatch.setattr(clock, "_DB_PATH", tmp_path / "clock.db")
+    path = tmp_path / "clock.db"
+    monkeypatch.setenv("DB_PATH", str(path))
+    own = db.connect(path)
+    try:
+        db.init_db(own)
+    finally:
+        own.close()
     client = TestClient(app)
     for path in ("/", "/ingest.html", "/ops.html"):
         response = client.get(path)

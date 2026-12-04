@@ -32,7 +32,8 @@ def test_required_files_exist():
 def test_dockerfile_builds_a_non_root_offline_service():
     text = _read("Dockerfile")
     assert "FROM python:3.12-slim" in text
-    for directive in ("COPY requirements.txt", "COPY app/", "COPY web/", "COPY loadtest/"):
+    for directive in ("COPY requirements.txt", "COPY app/", "COPY web/", "COPY loadtest/",
+                      "COPY tests/", "COPY eval/"):
         assert directive in text
     assert "USER app" in text
     assert "EXPOSE 8000" in text
@@ -106,11 +107,19 @@ def test_requirements_are_pinned():
     assert "==" in text and ".*" in text
 
 
-def test_health_endpoint_responds():
+def test_health_endpoint_responds(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+    from app.db import conn as db
 
     from app.main import app
 
+    path = tmp_path / "clock.db"
+    monkeypatch.setenv("DB_PATH", str(path))
+    own = db.connect(path)
+    try:
+        db.init_db(own)
+    finally:
+        own.close()
     response = TestClient(app).get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
