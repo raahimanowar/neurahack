@@ -33,7 +33,7 @@ Each feature's round runs after its last task is `[x]`. Status uses the same mar
 | Feature | Owner | Tasks | E2E check (run on `make clean && make up`) | Round |
 |---------|-------|-------|--------------------------------------------|-------|
 | **F-A1** Data foundation | A | A-01 – A-03 | schema applies, contracts import, `make test` runs | [x] signed off 2025-12-04 by j-amil-l · report `docs/test-rounds/F-A1.md` · live checks rerun after B-01 reaches `main` |
-| **F-A2** Ingest | A | A-04 – A-08 | ingest every sample file; `invalid_ingest.csv` → 6 coded rejects; the same file twice → all `unchanged` | [ ] |
+| **F-A2** Ingest | A | A-04 – A-08 | ingest every sample file; `invalid_ingest.csv` → 6 coded rejects; the same file twice → all `unchanged` | [x] signed off 2025-12-04 by j-amil-l · report `docs/test-rounds/F-A2.md` · live checks rerun after B-01 reaches `main` |
 | **F-A3** Seed, baseline, observation | A | A-09 – A-11 | fresh boot seeds samples + 28d baseline + 4 cases + 2 DMA polygons; newest-obs view correct for GUL, DHN, MDP | [ ] |
 | **F-A4** Intelligence core | A | A-12 – A-14 | real snapshot with temporal + reports factors; GUL ≈ +18%; Scenario B dedup = 6 measured and recorded | [ ] |
 | **F-A5** Full intelligence | A | A-15 – A-20 | all 4 roles in factors; `eval.calibration` matches ARCH §6.6; fallback + role-down; EN/BN alerts | [ ] |
@@ -96,21 +96,21 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Accept: same file twice → second run all `unchanged`, 0 rejects; conflicting single-key row → `conflicting_duplicate`; in-file duplicate → `duplicate_key`
   - Check (human): `make test K=upsert`: the same file twice → second run all `unchanged`, 0 rejects
   - Review: [r] A-08 · app/ingest/upsert.py (ARCH §5.3 policy per table; sensor_feed newer-only; pressure events seed sensor rows without overriding; geom fill; WO update merge keeping assignee_role + B-05 case-sync hook; holdout never stored) + ingest_file: one savepoint per file (all-or-nothing), master-list guard, accepted/unchanged counts · whole pack then whole pack again → 2nd run 0 accepted / 0 rejected / all unchanged, row counts unchanged · T1 11 passed · T2 125 passed · T3 SKIP make test; substitute: per-file 2nd-run table · T4 in-file duplicate → duplicate_key, edited report / WO intake change → conflicting_duplicate, unknown WO → unknown_work_order, no master → error + nothing stored, forced failure → full rollback · uv/Python 3.12 · approved 2025-12-04 by j-amil-l
-- [ ] **A-09** · Baseline generator — `app/gen/baseline.py`
+- [x] **A-09** (commit pending, by owner) · Baseline generator — `app/gen/baseline.py`
   - Deps: A-01 · Ref: ARCH §5.5
   - Accept: 28 days per DMA before its first real row, `source='generated'`, seed 42 deterministic (same hash twice); night flow < inflow/24; originals untouched
   - Check (human): `make test K=baseline` (deterministic hash) · eyeball one DMA's 28 generated rows (weekly cycle, NF < inflow/24)
-  - Review: —
+  - Review: [r] A-09 · app/gen/baseline.py (generate_baseline pure + seeded per DMA; anchors_from_db = earliest [ok] real row; store_baseline via validate + upsert in one savepoint, ingest_run 'generated:baseline-1.0') + tests/test_baseline.py · 8 DMAs × 28 days = 224 rows ending the day before each DMA's first real row; sha256 45d85dec… identical across processes/hash seeds; NF < inflow/24 on every row; weekly cycle visible; originals untouched; 2nd store 224 unchanged · T1 8 passed · T2 133 passed · T3 SKIP make test; substitute: GUL-014 28-row table + medians · T4 billing-day anchor skipped, DMAs without data skipped with a warning, empty store is a no-op · measured: GUL NF median 18.20 (+18.1% at 12-01), MDP consumption median 507.4 (+9.4% at 12-01), MDP NF +56.2% — matches ARCH §6.6 · uv/Python 3.12 · approved 2025-12-04 by j-amil-l
 - [ ] **A-10** · Seed + reset — `app/ingest/seed.py` (`seed_if_empty`, `reset`)
   - Deps: A-08, A-09, **B-05** (`cases.seed_cases`) · Ref: ARCH §5.1, §14.3
   - Accept: boot on an empty DB loads all samples (not invalid/holdout) + baseline + 4 seed cases; **`dma_boundaries.geojson` fills `dma.geom_json` for GUL-014 and MDP-007 (the other 6 stay null)**; logs `seed.completed` with per-entity counts; `reset()` returns to the identical canonical state
   - Check (human): `make clean && make up` → `make logs` shows `seed.completed` with counts · `/health` says seeded · 4 seed cases exist · `geom_json` set for GUL-014 and MDP-007
   - Review: —
-- [ ] **A-11** · Observation view — `app/obs/view.py`
+- [r] **A-11** · Observation view — `app/obs/view.py`
   - Deps: A-10, B-02 (`clock`) · Ref: ARCH §3.1
   - Accept: newest obs per DMA at `as_of` with source precedence; effective flags include newer `dma_status`; baseline excludes non-`[ok]` rows; DHN-003 newest (12-01) is not billing
   - Check (human): `make test K=observation`: DHN-003 newest = 12-01 (not billing), flagged rows excluded from the baseline
-  - Review: —
+  - Review: [r] A-11 · app/obs/view.py `build_view(conn, as_of)` (newest obs with source precedence; effective flags = row ∪ newer dma_status, 'ok' dropped when other flags exist; 28-row [ok]-only baseline with median + MAD; context filtered to as_of: sensors, pressure events, WOs, 6 h reports, critical sites, crews; parsed-time comparison so +06:00 offsets work; never reads metrics_eval) + tests/test_observation.py · T1 13 passed · T2 146 passed · T3 SKIP make test; substitute: 8-DMA view after B + C (GUL stale|estimated +18.1%, MDP stale +55.9%, DHN newest = scenario_b overlay with 10 reports) · T4 naive time → ValueError, future rows/overlays invisible, older overlay not applied, offset timestamps compared correctly · started before A-10/B-02 per Decisions · uv/Python 3.12
 - [ ] **A-12** · Fusion config + minimal engine — `app/fusion/config.py`, `policy.py` (aggregation only), `ranker.py`, `app/engine.py`
   - Deps: A-11, A-02 · Ref: ARCH §6.2, §6.4, §4; PLAN §3.1
   - Accept: `engine.recompute()` / `current()` / `dma_detail()` work with whatever roles exist; snapshot held in memory + stored in `queue_snapshot`; `threading.Lock` (routes use `run_in_threadpool`); `recompute.started/finished` logs; **unblocks S1**
@@ -188,6 +188,10 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ### Requests to B
 <!-- Agent A appends: - [ ] (A→B) what is needed · why · by which sync -->
+- [ ] (A→B) **B-02 `app/clock.py`: resolve the DB path at call time and accept an optional connection** (`as_of(conn=None)`, `advance_to(ts, conn=None)`, `reset(conn=None)`). Why: `_DB_PATH` is frozen at import, so per-test `DB_PATH` isolation (tests/conftest.py) can't redirect it: locally it writes `/var/lib/neurahack`, and in the container tests would move the **live** demo DB's clock. Replays (A-21) also advance the clock inside an open ingest transaction; a second connection risks "database is locked". Suggest `from app.db.conn import db_path` (or read `os.environ["DB_PATH"]` per call). · by S0
+- [ ] (A→B) **B-01 `Dockerfile`: `COPY tests/ ./tests/` and `COPY eval/ ./eval/`** (or mount them). Why: `make test` runs `pytest` inside the container, but the image has no tests, so it runs nothing; A-24 needs `python -m eval.run_all` in the container. · by S0
+- [ ] (A→B) **B-02 `/health`: `admin_token` should be `"ok"` (not `"set"`)** to match `AdminTokenState` in `app/contracts.py`. · by S0
+- [ ] (A→B) **B-05 first after B-02**: A-10 needs `seed_cases(conn)` and A-21 needs `sync_work_order(conn, wo_id, update)` (payload in Contract log). · by S1
 
 ---
 
@@ -324,6 +328,8 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ## Decisions
 <!-- Append decisions made during the build that aren't in the docs yet: - <time> · <decision> · <who> -->
+- 2025-12-04 · A-11 started before its listed deps (A-10, B-02) were done: `build_view(conn, as_of)` takes the simulated time as a parameter, so it needs no clock code. Tests load data with ingest_file + store_baseline instead of the A-10 seed. The engine (A-12) will pass `clock.as_of()` once B-02 is in `main` · A (approved by j-amil-l)
+- 2025-12-04 · A-09 measured (generator baseline-1.0, seed 42): GUL-014 night-flow median 18.20 → +18.1% on 12-01; MDP-007 consumption median 507.4 → +9.4% on 12-01 (below MULTI_CAUSE_CONS_PCT 12), night flow +56.2%. Confirms ARCH §6.6 / §6.2 expectations; no config change needed. Baseline anchors on the earliest real row whose flags are exactly [ok] (skips billing days) · A
 - 2025-12-04 · A-08: two new reject codes for ARCH §5.4: `unknown_work_order` (update for a WO that doesn't exist) and `integrity_error` (DB constraint, never expected after validation). Work orders compare intake fields only; a CSV status that differs from the stored one is ignored with a warning (status is managed by updates/cases, ARCH §5.3). Pressure events create a `sensor_feed` row (live, no last_live_at) only if none exists (ARCH §3.3). Storing anything but `dma_master` needs the DMA master loaded, else a clear error and nothing stored. Added the additive `master_db` fixture to tests/conftest.py · A
 - 2025-12-04 · A-07: valid rows still aren't stored (accepted = 0) until A-08; `ingest_rows_total` is incremented only when B-02's `app.metrics` is importable. Phone redaction covers Bangladeshi mobiles and '+'-prefixed numbers only, so dates and IDs stay readable in reject messages · A
 - 2025-12-04 · A-04: until B-02's `app/logging.py` is in `main`, ingest logs via stdlib `logging.getLogger('app.ingest')` with `extra={'event': ...}`; switch to `get_logger` after S0. `app/ingest/loaders.py::data_pack_dir()` reads `DATA_PACK_DIR` directly; unify with B's `app/config.py` after S0 · A
