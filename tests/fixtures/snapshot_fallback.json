@@ -1,0 +1,87 @@
+{
+  "snapshot_version": 4,
+  "as_of": "2025-12-01T18:00:00Z",
+  "generated_at": "2025-12-01T18:00:05Z",
+  "mode": "fallback",
+  "policy_version": "fallback-1.0",
+  "model_versions": {
+    "temporal": "1.0",
+    "hydraulic": "1.0",
+    "reports": "1.0",
+    "impact": "1.0"
+  },
+  "roles": {
+    "temporal": "ok",
+    "hydraulic": "ok",
+    "reports": "ok",
+    "impact": "ok"
+  },
+  "items": [
+    {
+      "dma_id": "DMA-GUL-014",
+      "rank": 1,
+      "priority": 0.48,
+      "pattern": [
+        "night_flow_uplift"
+      ],
+      "confidence": 0.3,
+      "confidence_label": "low",
+      "review_required": true,
+      "factors": {
+        "temporal": {
+          "score": 0.0,
+          "confidence": 0.0,
+          "status": "unavailable"
+        },
+        "hydraulic": {
+          "score": 0.0,
+          "confidence": 0.0,
+          "status": "unavailable"
+        },
+        "reports": {
+          "score": 0.0,
+          "confidence": 0.0,
+          "status": "unavailable"
+        },
+        "impact": {
+          "score": 0.0,
+          "confidence": 0.0,
+          "status": "unavailable"
+        }
+      },
+      "evidence": {
+        "night_flow_over_7d_pct": 18,
+        "wo_age_d": 13,
+        "critical_site": true
+      },
+      "next_step": "Manual review: verify on site",
+      "caveats": [
+        "Fallback ranking · manual review"
+      ],
+      "evidence_frozen_at": null,
+      "disagreements": [],
+      "alternatives": [],
+      "human_decides": [
+        "Whether to excavate after verification"
+      ],
+      "suggested_crew": "CREW-N1",
+      "crew_note": null,
+      "case_id": "CASE-WO-8831",
+      "fusion_trace": [
+        "F9"
+      ],
+      "policy_version": "policy-1.0",
+      "model_versions": {
+        "temporal": "1.0",
+        "hydraulic": "1.0",
+        "reports": "1.0",
+        "impact": "1.0"
+      },
+      "alert_en": "Suspected loss in DMA-GUL-014. Needs verification; confidence low.",
+      "alert_bn": "DMA-GUL-014 এলাকায় সন্দেহজনক ক্ষতি। যাচাই প্রয়োজন; আস্থা low।",
+      "alert_banglish": "DMA-GUL-014 e suspect loss. Verify korar dorkar; confidence low."
+    }
+  ],
+  "unranked": [],
+  "recompute_ms": 12.0
+}
