@@ -200,7 +200,7 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): fresh clone → `make up` → `docker compose ps` healthy · `docker compose exec app id` is not root · `git status` shows no `.env` · `make test K=x` filter works
   - Review: T1 PASS (`python -m pytest tests/test_setup.py -q` → 10 passed); T2 PASS (`python -m pytest -q` → 10 passed); T4 PASS (unknown route → clean 404; `make env` guard static check; `docker compose config -q` fails without `.env` as designed, passes with one). T3 SKIP — `make` is not installed on this host and the Docker daemon is stopped, so `make up` / `docker compose ps healthy` / `docker compose exec app id` could not be run. Waiting for owner to run the Check (human) line.
   - Approved by owner 2026-12-04 · last task commit `51ac64c`
-- [ ] **B-02** · App shell — `app/main.py`, `config.py`, `clock.py`, `state.py`, `logging.py`, `metrics.py`
+- [~] **B-02** · App shell — `app/main.py`, `config.py`, `clock.py`, `state.py`, `logging.py`, `metrics.py`
   - Deps: B-01 · Ref: ARCH §3.2, §7, §12; PLAN §3.2
   - Accept: JSON logs with PII redaction (phone/email masked, tested); clock forward-only + persisted in `system_state`; `state.is_disabled()`; metric objects registered; StaticFiles serves `web/`
   - Check (human): `make logs` shows JSON lines · `make test K="redact or clock"`: phone/email masked, clock forward-only
