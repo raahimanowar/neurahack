@@ -7,7 +7,7 @@ tests green (``eval/calibration.py``, A-24).
 
 from __future__ import annotations
 
-POLICY_VERSION = "policy-1.0"
+POLICY_VERSION = "policy-1.1"  # 1.1: F1–F9 implemented + F10 lost-volume tie-break (owner decision, A-17)
 
 ROLES = ("temporal", "hydraulic", "reports", "impact")
 EVIDENCE_ROLES = ("temporal", "hydraulic", "reports")  # impact is NOT an evidence role (§6.4)
@@ -36,6 +36,7 @@ PRIORITY_MULT_ARTIFACT = 0.1   # F1
 PRIORITY_MULT_SURGE_ONLY = 0.3  # F2
 PRIORITY_MULT_REPORT_ONLY = 0.7  # F3
 REPORTS_HIGH = 0.5             # s_reports ≥ 0.5 (≥ 3 unique reports) for F3
+TIE_EPS = 0.01                 # F10: priorities closer than this → larger estimated lost volume ranks first
 
 # ---------------------------------------------------------------- R1 temporal (§6.2, §6.3)
 NF_UPLIFT_MIN_PCT = 10.0       # + robust z ≥ NF_Z_MIN → night_flow_uplift
@@ -100,6 +101,12 @@ CRITICAL_WEIGHT = {"hospital": 1.0, "clinic": 0.8, "school": 0.6, "other": 0.3}
 CRITICAL_EXTRA = 0.1           # + 0.1 per extra site, cap 1
 CRITICAL_RADIUS_M = 400.0
 IMPACT_C_BASE = 0.9
+
+# ---------------------------------------------------------------- fallback ranker (§6.9, A-19)
+FALLBACK_POLICY_VERSION = "fallback-1.0"
+FALLBACK_BASELINE_ROWS = 7     # night-flow % over the median of the last 7 [ok] rows
+FALLBACK_WEIGHTS = {"night_flow": 0.6, "wo_age": 0.25, "critical": 0.15}
+FALLBACK_CONFIDENCE = 0.3      # always "low": the intelligence layer is bypassed
 
 # ---------------------------------------------------------------- queue / cases
 AUTO_CASE_TOP_N = 3            # ARCH §8.2

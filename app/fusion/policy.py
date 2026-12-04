@@ -1,7 +1,7 @@
 """Fusion policy (ARCHITECTURE.md §6.4–6.5).
 
-A-12 implements the **aggregation** (§6.4). The numbered conflict rules F1–F9 (§6.5) are
-added in A-17 on top of :func:`aggregate`; until then only the review threshold applies.
+:func:`aggregate` implements §6.4; :func:`decide` applies the numbered conflict rules F1–F9
+(§6.5, A-17) on top of it. F10 (near-tie → larger lost volume first) lives in the ranker.
 
     evidence   = Σ_r∈EVIDENCE_ROLES w_r · s_r              (w renormalized over available evidence roles)
     priority   = evidence × (IMPACT_BASE + IMPACT_SCALE · s_impact)
@@ -61,4 +61,156 @@ def aggregate(outputs: dict[str, RoleOutput]) -> Aggregate:
         confidence_label=cfg.confidence_label(confidence),
         review_required=confidence < cfg.CONF_REVIEW,
         available=avail, signal_roles=tuple(signal), impact_used=impact,
+    )
+
+
+# ======================================================================== rules F1–F9 (A-17)
+from datetime import datetime  # noqa: E402
+
+from app.obs.view import DmaObservation, parse_ts  # noqa: E402
+
+ROLE_LABEL = {"temporal": "R1 temporal", "hydraulic": "R2 hydraulic", "reports": "R3 reports", "impact": "R4 impact"}
+STEP_LOSS = "Acoustic crew: verify before excavation"
+STEP_PRESSURE = "Pressure survey: verify low pressure on site"
+STEP_REPORTS = "Verify on site: reports only, meter and pressure signals flat"
+STEP_ARTIFACT = "Meter audit / DMA review"
+STEP_SURGE = "DMA review: demand surge, no loss signal"
+STEP_MONITOR = "No unusual pattern: keep monitoring"
+
+
+@dataclass
+class Decision:
+    priority: float
+    confidence: float
+    confidence_label: str
+    review_required: bool
+    pattern: list[str]
+    next_step: str
+    caveats: list[str]
+    evidence_frozen_at: datetime | None
+    disagreements: list[str]
+    alternatives: list[str]
+    human_decides: list[str]
+    fusion_trace: list[str]
+    unranked: bool
+
+
+def _hhmm(ts: str) -> str:
+    return parse_ts(ts).strftime("%H:%MZ")
+
+
+def decide(outputs: dict[str, RoleOutput], dma: DmaObservation) -> Decision:
+    """Apply F1–F9 (ARCH §6.5) in order: classify → boosts → multipliers → caps → review."""
+    agg = aggregate(outputs)
+    get = lambda r: outputs.get(r)  # noqa: E731
+    avail = set(agg.available)
+    s = {r: (outputs[r].score if r in avail else 0.0) for r in cfg.ROLES}
+    t_pat = get("temporal").pattern if "temporal" in avail else []
+    pattern = list(dict.fromkeys(p for r in cfg.ROLES if r in avail for p in outputs[r].pattern))
+    uplift = "night_flow_uplift" in t_pat
+    loss_signal = uplift or "apparent_loss_widening" in t_pat
+
+    prio, conf = agg.priority, agg.confidence
+    trace: list[str] = []
+    caveats: list[str] = []
+    disagreements: list[str] = []
+    alternatives: list[str] = []
+    human: list[str] = []
+    review, unranked, frozen = False, False, None
+    step = None
+
+    # ---- classify
+    if "billing_artifact" in t_pat and not uplift:                                        # F1
+        trace.append("F1")
+        prio *= cfg.PRIORITY_MULT_ARTIFACT
+        unranked, review, step = True, True, STEP_ARTIFACT
+        disagreements.append("Billing batch: metered consumption up while inflow stayed flat (negative apparent loss)")
+        alternatives.append("Treat as physical loss: not supported, inflow is flat")
+        human.append("Confirm the billing batch with the meter-reading team")
+    if "demand_surge" in t_pat and not uplift:                                            # F2
+        trace.append("F2")
+        prio *= cfg.PRIORITY_MULT_SURGE_ONLY
+        step = step or STEP_SURGE
+        alternatives.append("Suspected loss: not supported, night flow is flat")
+    if "multi_cause" in t_pat:                                                            # F7
+        trace.append("F7")
+        disagreements.append("Demand surge and suspected physical loss together: consumption and night flow both up")
+        human.append("How much of the extra inflow is demand vs. loss")
+
+    # ---- boosts
+    agreeing = [r for r in ("temporal", "hydraulic", "reports") if r in avail and s[r] >= cfg.AGREE_MIN]
+    if len(agreeing) >= 2 and all(outputs[r].status == "ok" for r in agreeing):           # F4
+        trace.append("F4")
+        conf += cfg.CONF_AGREE_BOOST
+
+    # ---- multipliers
+    down = [r for r in cfg.ROLES if r not in avail]
+    if down:                                                                              # F6
+        trace.append("F6")
+        conf *= cfg.CONF_ROLE_DOWN_MULT
+        for r in down:
+            why = outputs[r].evidence.get("reason", "unavailable") if r in outputs else "unavailable"
+            caveats.append(f"{ROLE_LABEL[r]} unavailable ({why}); fused from the remaining roles")
+
+    # ---- caps
+    if s["reports"] >= cfg.REPORTS_HIGH and s["temporal"] < cfg.SIGNAL_MIN and s["hydraulic"] < cfg.SIGNAL_MIN:  # F3
+        trace.append("F3")
+        pattern.append("report_driven")
+        prio *= cfg.PRIORITY_MULT_REPORT_ONLY
+        conf = min(conf, cfg.CONF_CAP_REPORT_ONLY)
+        review, step = True, STEP_REPORTS
+        disagreements.append("Citizen reports rising while meter and pressure signals stay flat")
+        alternatives += ["Acoustic survey if the metrics start to move", "Call-back / ward-booth check"]
+        human.append("Whether the reports describe a real outage (verification first)")
+
+    q_t = outputs["temporal"].evidence.get("metric_quality", 1.0) if "temporal" in avail else 1.0
+    bad = [x for x in dma.sensors if x["feed_status"] in ("stale", "offline")]
+    if q_t < 1.0 or bad:                                                                  # F5
+        trace.append("F5")
+        offline = any(x["feed_status"] == "offline" for x in bad)
+        conf = min(conf, cfg.CONF_CAP_OFFLINE if offline else cfg.CONF_CAP_STALE)
+        review = True
+        lives = [x["last_live_at"] for x in bad if x.get("last_live_at")]
+        if lives:
+            first = min(lives, key=parse_ts)
+            frozen = parse_ts(first)
+        elif dma.newest is not None:
+            frozen = parse_ts(dma.newest.ts)
+        for x in bad:
+            since = x.get("last_live_at")
+            caveats.append(f"Pressure feed {x['feed_status']} since {since}. Assessment uses data up to {_hhmm(since)}."
+                           if since else f"Pressure feed {x['feed_status']} ({x['sensor_id']}).")
+        if q_t < 1.0:
+            flags = "|".join(f for f in dma.effective_flags if f != "ok")
+            caveats.append(f"Meter data flagged {flags}" + (f" since {dma.status_since}" if dma.status_since else "")
+                           + "; confidence capped.")
+        if loss_signal:
+            disagreements.append(f"Night-flow uplift while the pressure feed is {'offline' if offline else 'stale'}")
+        alternatives.append("Wait for live pressure data before deciding")
+
+    # ---- always
+    conf = min(conf, cfg.CONF_MAX)
+
+    # ---- review
+    if conf < cfg.CONF_REVIEW:                                                            # F8
+        trace.append("F8")
+        review = True
+
+    hyd = outputs["hydraulic"].evidence if "hydraulic" in avail else {}
+    if hyd.get("pressure_note"):
+        disagreements.append(hyd["pressure_note"].capitalize())
+    if step is None:
+        if loss_signal:
+            step = STEP_LOSS
+            alternatives.append("DMA step test / night-flow check before the crew goes out")
+            human.append("Whether to excavate after acoustic verification")
+        elif "pressure_stress" in pattern:
+            step = STEP_PRESSURE
+        else:
+            step = STEP_MONITOR
+    return Decision(
+        priority=prio, confidence=conf, confidence_label=cfg.confidence_label(conf), review_required=review,
+        pattern=list(dict.fromkeys(pattern)), next_step=step, caveats=caveats, evidence_frozen_at=frozen,
+        disagreements=list(dict.fromkeys(disagreements)), alternatives=list(dict.fromkeys(alternatives)),
+        human_decides=list(dict.fromkeys(human)), fusion_trace=trace, unranked=unranked,
     )

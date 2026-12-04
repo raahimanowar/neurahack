@@ -91,12 +91,12 @@ def test_engine_no_signal_uses_mean_confidence_and_caps():
 # ------------------------------------------------------------------ engine
 def test_engine_recompute_with_no_roles_still_publishes(db):
     snap = engine.recompute("test", conn=db, as_of=AS_OF, disabled=set(), roles={})
-    assert snap.snapshot_version == 1 and len(snap.items) == 8 and snap.mode == "normal"
+    # every role unavailable → the fallback ranker takes over (A-19, ARCH §4 / §6.9)
+    assert snap.snapshot_version == 1 and len(snap.items) == 8 and snap.mode == "fallback"
     assert [a.rank for a in snap.items] == list(range(1, 9))
     assert set(snap.roles.values()) == {"unavailable"}
-    a = snap.items[0]
-    assert a.review_required and a.confidence_label == "low" and len(a.caveats) == 4
-    assert a.next_step.startswith("No unusual pattern")
+    assert all(a.review_required and a.confidence_label == "low" for a in snap.items)
+    assert snap.policy_version == "fallback-1.0" and all("FALLBACK" in a.fusion_trace for a in snap.items)
     assert engine.current() is snap
     stored = json.loads(db.execute("SELECT payload FROM queue_snapshot WHERE version=1").fetchone()[0])
     assert stored["snapshot"]["snapshot_version"] == 1
@@ -137,7 +137,8 @@ def test_engine_failing_role_becomes_unavailable(db):
     assert snap.roles["hydraulic"] == "unavailable" and snap.roles["temporal"] == "ok"
     gul = next(a for a in snap.items if a.dma_id == "DMA-GUL-014")
     assert gul.factors["hydraulic"].status == "unavailable"
-    assert any("hydraulic role unavailable (role failed: RuntimeError)" in c for c in gul.caveats)
+    assert any("R2 hydraulic unavailable (role failed: RuntimeError)" in c for c in gul.caveats)
+    assert "F6" in gul.fusion_trace
     assert any(getattr(r, "event", "") == "role.failed" for r in sink)
 
 
@@ -203,4 +204,6 @@ def test_engine_logs_recompute_events(db):
         engine.recompute("test", conn=db, as_of=AS_OF, disabled=set(), roles={})
     finally:
         logging.getLogger("app.engine").removeHandler(h)
-    assert [getattr(r, "event", "") for r in sink] == ["recompute.started", "recompute.finished"]
+    events = [getattr(r, "event", "") for r in sink]
+    assert [e for e in events if e.startswith("recompute")] == ["recompute.started", "recompute.finished"]
+    assert events.index("recompute.finished") == len(events) - 1 and "fusion.rule_fired" in events

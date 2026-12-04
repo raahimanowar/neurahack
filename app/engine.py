@@ -27,7 +27,8 @@ from app.contracts import (DmaDetail, FactorView, FusedAssessment, QueueSnapshot
                            SeriesPoint)
 from app.db.conn import connect, init_db
 from app.fusion import config as cfg
-from app.fusion.policy import Aggregate, aggregate
+from app.fusion.policy import decide
+from app.fusion.crews import allocate
 from app.fusion.ranker import rank
 from app.logging import get_logger
 from app.obs.view import DmaObservation, ObservationView, build_view
@@ -38,7 +39,6 @@ _lock = threading.Lock()
 _current: QueueSnapshot | None = None
 _details: dict[str, DmaDetail] = {}
 
-LABEL_BN = {"high": "উচ্চ", "medium": "মাঝারি", "low": "নিম্ন"}
 
 
 # ---------------------------------------------------------------- public API (PLAN.md §3.1)
@@ -81,15 +81,32 @@ def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: dat
                      extra={"event": "recompute.started", "as_of": _iso(as_of)})
             view = build_view(conn, as_of)
             outputs, role_state, versions = _run_roles(view, roles, disabled)
-            items = [_assess(dma, outputs[dma.dma_id], versions, view) for dma in view.dmas.values()]
-            ranked = rank(items)
+            fallback_why = ("intelligence layer disabled by admin toggle" if "intel" in disabled
+                            else "every role is unavailable" if all(v == "unavailable" for v in role_state.values())
+                            else None)
+            if fallback_why:                                                    # A-19, ARCH §6.9 / §10
+                from app.fusion.fallback import fallback_assess
+                assessed = fallback_assess(view)
+                mode, policy, versions = "fallback", cfg.FALLBACK_POLICY_VERSION, {}
+                log.warning(f"fallback ranker active: {fallback_why}; every item needs manual review",
+                            extra={"event": "fallback.activated", "as_of": _iso(as_of)})
+            else:
+                assessed = [_assess(dma, outputs[dma.dma_id], versions) for dma in view.dmas.values()]
+                mode, policy = "normal", cfg.POLICY_VERSION
+            from app.fusion.explain import explain                                  # A-20, ARCH §6.10
+            assessed = [(explain(a, view.dmas[a.dma_id].info.get("name") or a.dma_id, as_of), u) for a, u in assessed]
+            ranked = rank([a for a, unranked in assessed if not unranked])
+            unranked_items = sorted((a for a, unranked in assessed if unranked), key=lambda a: a.dma_id)
+            crewed = allocate([*ranked, *unranked_items], view.crews, as_of)          # A-18: suggestions only
+            ranked, unranked_items = crewed[:len(ranked)], crewed[len(ranked):]
+            ranked, unranked_items = _link_cases(conn, ranked, unranked_items, as_of, mode)
             version = (conn.execute("SELECT COALESCE(MAX(version), 0) FROM queue_snapshot").fetchone()[0] or 0) + 1
             ms = (time.perf_counter() - t0) * 1000
             snap = QueueSnapshot(
-                snapshot_version=version, as_of=as_of, generated_at=datetime.now(UTC), mode="normal",
-                policy_version=cfg.POLICY_VERSION, model_versions=versions, roles=role_state,
-                items=ranked, unranked=[], recompute_ms=round(ms, 2))
-            by_id = {a.dma_id: a for a in ranked}
+                snapshot_version=version, as_of=as_of, generated_at=datetime.now(UTC), mode=mode,
+                policy_version=policy, model_versions=versions, roles=role_state,
+                items=ranked, unranked=unranked_items, recompute_ms=round(ms, 2))
+            by_id = {a.dma_id: a for a in [*ranked, *unranked_items]}
             details = {d: _detail(conn, view.dmas[d], by_id[d], outputs[d]) for d in view.dmas}
             conn.execute(
                 "INSERT INTO queue_snapshot(version, as_of, generated_at, mode, policy_version, payload)"
@@ -98,6 +115,7 @@ def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: dat
                  json.dumps({"snapshot": snap.model_dump(mode="json"),
                              "details": {k: v.model_dump(mode="json") for k, v in details.items()}},
                             ensure_ascii=False)))
+            _record_fusion(conn, version, [*ranked, *unranked_items], outputs)
             _current, _details = snap, details
         finally:
             if own:
@@ -184,38 +202,64 @@ def _run_roles(view: ObservationView, roles: dict[str, Callable], disabled: set[
     return outputs, role_state, versions
 
 
-def _next_step(agg: Aggregate) -> str:
-    # A-17 replaces this with pattern-specific steps (F1–F9); always verify, never dispatch.
-    if not agg.signal_roles:
-        return "No unusual pattern: keep monitoring"
-    return "Needs verification on site before any excavation"
-
-
-def _assess(dma: DmaObservation, outs: dict[str, RoleOutput], versions: dict[str, str],
-            view: ObservationView) -> FusedAssessment:
-    agg = aggregate(outs)
-    pattern = list(dict.fromkeys(p for r in cfg.ROLES for p in outs[r].pattern))
+def _assess(dma: DmaObservation, outs: dict[str, RoleOutput], versions: dict[str, str]):
+    """Fuse one DMA (policy F1–F9) → (FusedAssessment, unranked?)."""
+    d = decide(outs, dma)
     evidence: dict = {}
     for r in cfg.ROLES:
         if outs[r].status != "unavailable":
             evidence.update(outs[r].evidence)
-    caveats = [f"{r} role unavailable ({outs[r].evidence.get('reason', 'unknown')})"
-               for r in cfg.ROLES if outs[r].status == "unavailable"]
-    step = _next_step(agg)
-    label = agg.confidence_label
-    return FusedAssessment(
-        dma_id=dma.dma_id, priority=round(agg.priority, 4), pattern=pattern,
-        confidence=round(agg.confidence, 4), confidence_label=label, review_required=agg.review_required,
+    a = FusedAssessment(
+        dma_id=dma.dma_id, priority=round(d.priority, 4), pattern=d.pattern,
+        confidence=round(d.confidence, 4), confidence_label=d.confidence_label, review_required=d.review_required,
         factors={r: FactorView(score=outs[r].score, confidence=outs[r].confidence, status=outs[r].status)
                  for r in cfg.ROLES},
-        evidence=evidence, next_step=step, caveats=caveats,
-        fusion_trace=["F8"] if agg.review_required else [],
-        policy_version=cfg.POLICY_VERSION, model_versions=versions,
-        # Placeholder alerts from fields only; A-20 replaces them with the full EN/BN/Banglish templates.
-        alert_en=f"{dma.dma_id}: priority {agg.priority:.2f}, confidence {label} ({agg.confidence:.2f}). {step}.",
-        alert_bn=f"{dma.dma_id}: অগ্রাধিকার {agg.priority:.2f}, আস্থা {LABEL_BN[label]}। পরবর্তী পদক্ষেপ: মাঠে যাচাই প্রয়োজন।",
-        alert_banglish=None,
+        evidence=evidence, next_step=d.next_step, caveats=d.caveats, evidence_frozen_at=d.evidence_frozen_at,
+        disagreements=d.disagreements, alternatives=d.alternatives, human_decides=d.human_decides,
+        fusion_trace=d.fusion_trace, policy_version=cfg.POLICY_VERSION, model_versions=versions,
+        alert_en="", alert_bn="", alert_banglish=None,   # filled by app.fusion.explain in recompute (A-20)
     )
+    return a, d.unranked
+
+
+def _link_cases(conn: sqlite3.Connection, ranked: list[FusedAssessment], unranked: list[FusedAssessment],
+                as_of: datetime, mode: str = "normal"):
+    """B-05 auto-cases for top-3 DMAs **with a signal** (ARCH §8.2), then fill ``case_id`` from open cases.
+
+    In fallback mode no auto-case is opened: the intelligence layer is down, so the fallback ranking is
+    a manual-review aid only (A-19); existing open cases are still linked."""
+    try:
+        from app.cases.service import ensure_auto_cases  # B-05
+    except ImportError:  # pragma: no cover
+        ensure_auto_cases = None
+    if ensure_auto_cases is not None and mode != "fallback":
+        signal = [a for a in ranked if a.priority > 0 and not a.next_step.startswith("No unusual pattern")]
+        # A-side guard: B's helper takes the top 3 as given; flat DMAs must not get a "keep monitoring" case.
+        ensure_auto_cases(conn, QueueSnapshot(snapshot_version=1, as_of=as_of, generated_at=as_of, mode="normal",
+                                              policy_version=cfg.POLICY_VERSION, roles={}, items=signal[:3]))
+    open_cases = {r[0]: r[1] for r in conn.execute(
+        "SELECT dma_id, case_id FROM cases WHERE state NOT IN ('resolved', 'closed')")}
+    link = lambda xs: [a.model_copy(update={"case_id": open_cases.get(a.dma_id)}) for a in xs]  # noqa: E731
+    return link(ranked), link(unranked)
+
+
+def _record_fusion(conn: sqlite3.Connection, version: int, items: list[FusedAssessment],
+                   outputs: dict[str, dict[str, RoleOutput]]) -> None:
+    """fusion_event rows + one ``fusion.rule_fired`` log line and metric per fired rule (ARCH §9, §12)."""
+    try:
+        from app.metrics import fusion_rules_fired_total
+    except ImportError:  # pragma: no cover
+        fusion_rules_fired_total = None
+    for a in items:
+        inputs = {r: {"score": o.score, "confidence": o.confidence, "status": o.status}
+                  for r, o in outputs[a.dma_id].items()}
+        conn.execute("INSERT INTO fusion_event(snapshot_version, dma_id, rules_fired, inputs) VALUES (?,?,?,?)",
+                     (version, a.dma_id, json.dumps(a.fusion_trace), json.dumps(inputs)))
+        for rule in a.fusion_trace:
+            log.info(f"{rule} fired for {a.dma_id} (priority {a.priority:.3f}, confidence {a.confidence:.2f})",
+                     extra={"event": "fusion.rule_fired", "dma_id": a.dma_id, "snapshot_version": version})
+            if fusion_rules_fired_total is not None:
+                fusion_rules_fired_total.labels(rule=rule).inc()
 
 
 def _detail(conn: sqlite3.Connection, dma: DmaObservation, assessment: FusedAssessment,
