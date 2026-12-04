@@ -254,19 +254,19 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): transition CASE-WO-8831 new→assigned as `coordinator` (ok), new→closed (409), acknowledge as `nrw_analyst` (403) via curl · open `audit.csv` and see actor + role
   - Review: T1 PASS (`python -m pytest tests/test_case_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (invalid state → 409, wrong role → 403, unknown case → 404). T3 SKIP by agent — live curl not run (Docker daemon stopped); owner approved.
   - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
-- [r] **B-12** · Command page — `web/index.html`, `web/js/command.js`
+- [x] 32241d5 **B-12** · Command page — `web/index.html`, `web/js/command.js`
   - Deps: B-03, B-04, B-06 · Ref: DES §4, §5.1, §6
   - Accept: status strip with `as_of`; queue rows with 4-segment factor bars (hatched when degraded), pattern chips, confidence meter; unranked artifacts list; case card with sent to / owner / next step / status, disagreements, alternatives, "Human decides", EN/বাংলা/Banglish toggle (Banglish hidden when `null`); polling every 3s
   - Check (human): open `/` with `ENGINE_FIXTURE=b` and `=c` → compare against DES §4 + §6 (factor bars, hatching, chips, card rows, alert toggle, status strip)
   - Review: T1 PASS (`python -m pytest tests/test_command_ui.py -q` → 7 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 214 passed, 1 deselected); T3 PASS on a local uvicorn with `ENGINE_FIXTURE=c` in a browser: queue, hatched stale badges, review chips, case card, alert toggle render. T3 first found the page **blank** (Alpine started before `command.js` defined `commandApp`); fixed by loading the component script first, with a regression test. T4 PASS (no CDN links, no `auto_dispatch`). Map pane is a placeholder until B-14; the UI is restyled to the `frontend-ui` design in B-12b/B-14.
 
 ### P2 Complete (2:30–4:30)
-- [r] **B-10** · Admin routes + token rules — `app/routes/admin.py`
+- [x] 8fdfa6b **B-10** · Admin routes + token rules — `app/routes/admin.py`
   - Deps: B-02, A-19 · Ref: ARCH §7
   - Accept: `fail/intel`, `fail/role:<x>`, `restore`, `reset`; unset token → 503 "admin disabled"; `change-me` → WARN `admin.insecure_token`; `admin.toggle` log. *(`fail/db_readonly` is stretch, cuttable.)*
   - Check (human): admin call without the token → 503 or 401 as specified · with the token → toggle works and `admin.toggle` is logged · `change-me` token → WARN at start
   - Review: `app/routes/admin.py` (`fail/{target}`, `restore`, `reset`; token via `hmac.compare_digest`; unset → 503 "admin disabled: set ADMIN_TOKEN", wrong/missing → 401; unknown target → 404; each toggle → `admin.toggle` log + recompute) + `fail/db_readonly` stretch done as a middleware (writes 503 "read-only, retry later", reads and admin paths still served) + startup WARN `admin.disabled` / `admin.insecure_token`. T1 PASS (`pytest tests/test_admin.py` → 11 passed); T2 PASS (225 passed, 1 deselected: macOS `._*` files in the local Data_Pack, fixed on track-a); T3 PASS live on track-b + origin/track-a merged locally: no token → 401, `fail/role:hydraulic` → roles show hydraulic `unavailable` + caveat, `restore`, `reset` → seeded state; T4 PASS (unset token 503, unknown target 404, read-only blocks writes). `fail/intel` sets the toggle; the fallback ranker itself is A-19 (engine reads `state.is_disabled("intel")`).
-- [r] **B-11** · Scenario + clock routes + CLI — `app/routes/scenarios.py`, `clock.py`, `app/cli.py`
+- [x] e6e8c01 **B-11** · Scenario + clock routes + CLI — `app/routes/scenarios.py`, `clock.py`, `app/cli.py`
   - Deps: A-21, A-10 · Ref: ARCH §10, §5.1, §14.2
   - Accept: `POST /api/v1/scenarios/{a..e}/replay`; `GET/POST /api/v1/clock` (forward-only); CLI `ingest | replay | reset | clock` is an **HTTP client** to the running app (`APP_URL`, admin token from env; `ingest` uploads via `/api/v1/ingest/upload`), never in-process; after `make replay-b` the UI shows the new snapshot without a restart
   - Check (human): `make replay-b` while the UI is open → the queue updates without a restart · `make clock` refuses to go backwards
