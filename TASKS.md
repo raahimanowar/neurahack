@@ -248,11 +248,12 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): `curl -F file=@Data_Pack/Data_Pack/samples/invalid_ingest.csv localhost:8000/api/v1/ingest/upload` → 6 rejects · a 6 MB file is refused
   - Review: T1 PASS (`python -m pytest tests/test_ingest_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (bad extension → 415, >5 MB → 413, unknown run → 404). T3 SKIP by agent — live curl not run (Docker daemon stopped); owner approved.
   - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
-- [~] **B-09** · Case routes + audit export — `app/routes/cases.py`
+- [x] **B-09** · Case routes + audit export — `app/routes/cases.py`
   - Deps: B-05 · Ref: ARCH §8, §10
   - Accept: list/get/transition with body `{to, actor, actor_role, note, resolution_code?, assignee?}`; role permissions per ARCH §8.1 (403 otherwise); `audit` JSON + `audit.csv` include `actor` + `actor_role`; invalid transition → 409 with a clear message
   - Check (human): transition CASE-WO-8831 new→assigned as `coordinator` (ok), new→closed (409), acknowledge as `nrw_analyst` (403) via curl · open `audit.csv` and see actor + role
-  - Review: T1 PASS (`python -m pytest tests/test_case_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (invalid state → 409, wrong role → 403, unknown case → 404). T3 SKIP — live curl not run (Docker daemon stopped).
+  - Review: T1 PASS (`python -m pytest tests/test_case_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (invalid state → 409, wrong role → 403, unknown case → 404). T3 SKIP by agent — live curl not run (Docker daemon stopped); owner approved.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
 - [ ] **B-12** · Command page — `web/index.html`, `web/js/command.js`
   - Deps: B-03, B-04, B-06 · Ref: DES §4, §5.1, §6
   - Accept: status strip with `as_of`; queue rows with 4-segment factor bars (hatched when degraded), pattern chips, confidence meter; unranked artifacts list; case card with sent to / owner / next step / status, disagreements, alternatives, "Human decides", EN/বাংলা/Banglish toggle (Banglish hidden when `null`); polling every 3s
