@@ -200,11 +200,12 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): fresh clone → `make up` → `docker compose ps` healthy · `docker compose exec app id` is not root · `git status` shows no `.env` · `make test K=x` filter works
   - Review: T1 PASS (`python -m pytest tests/test_setup.py -q` → 10 passed); T2 PASS (`python -m pytest -q` → 10 passed); T4 PASS (unknown route → clean 404; `make env` guard static check; `docker compose config -q` fails without `.env` as designed, passes with one). T3 SKIP — `make` is not installed on this host and the Docker daemon is stopped, so `make up` / `docker compose ps healthy` / `docker compose exec app id` could not be run. Waiting for owner to run the Check (human) line.
   - Approved by owner 2026-12-04 · last task commit `51ac64c`
-- [~] **B-02** · App shell — `app/main.py`, `config.py`, `clock.py`, `state.py`, `logging.py`, `metrics.py`
+- [x] **B-02** · App shell — `app/main.py`, `config.py`, `clock.py`, `state.py`, `logging.py`, `metrics.py`
   - Deps: B-01 · Ref: ARCH §3.2, §7, §12; PLAN §3.2
   - Accept: JSON logs with PII redaction (phone/email masked, tested); clock forward-only + persisted in `system_state`; `state.is_disabled()`; metric objects registered; StaticFiles serves `web/`
   - Check (human): `make logs` shows JSON lines · `make test K="redact or clock"`: phone/email masked, clock forward-only
-  - Review: T1 PASS (`python -m pytest tests/test_shell.py -q` → 8 passed); T2 PASS (`python -m pytest -q` → 18 passed); T4 PASS (`python -m pytest -q -k "redact or clock"` → 3 passed: PII masked, backwards clock rejected, unknown toggle rejected). T3 SKIP — `make` unavailable and Docker daemon stopped, so `make logs` / live container check could not be run. Waiting for owner to run the Check (human) line.
+  - Review: T1 PASS (`python -m pytest tests/test_shell.py -q` → 8 passed); T2 PASS (`python -m pytest -q` → 18 passed); T4 PASS (`python -m pytest -q -k "redact or clock"` → 3 passed: PII masked, backwards clock rejected, unknown toggle rejected). T3 SKIP by agent — `make` unavailable and Docker daemon stopped; owner ran the live check on 2026-12-04 and approved.
+  - Approved by owner 2026-12-04 · last task commit `83a77c6`
 - [ ] **B-03** · Vendor assets + web shell — `scripts/vendor_assets.sh`, `web/vendor/**`, `web/css/tokens.css`, `app.css`, three page shells, `web/js/api.js`
   - Deps: B-01 · Ref: ARCH §14.4; DES §2, §3, §7
   - Accept: Alpine, MapLibre, Inter, JetBrains Mono, Noto Sans Bengali committed with `SOURCES.md` (versions, sha256, licenses); pages load with no network; Bangla test string renders
