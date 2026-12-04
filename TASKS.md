@@ -32,7 +32,7 @@ Each feature's round runs after its last task is `[x]`. Status uses the same mar
 
 | Feature | Owner | Tasks | E2E check (run on `make clean && make up`) | Round |
 |---------|-------|-------|--------------------------------------------|-------|
-| **F-A1** Data foundation | A | A-01 – A-03 | schema applies, contracts import, `make test` runs | [ ] |
+| **F-A1** Data foundation | A | A-01 – A-03 | schema applies, contracts import, `make test` runs | [x] signed off 2025-12-04 by j-amil-l · report `docs/test-rounds/F-A1.md` · live checks rerun after B-01 reaches `main` |
 | **F-A2** Ingest | A | A-04 – A-08 | ingest every sample file; `invalid_ingest.csv` → 6 coded rejects; the same file twice → all `unchanged` | [ ] |
 | **F-A3** Seed, baseline, observation | A | A-09 – A-11 | fresh boot seeds samples + 28d baseline + 4 cases + 2 DMA polygons; newest-obs view correct for GUL, DHN, MDP | [ ] |
 | **F-A4** Intelligence core | A | A-12 – A-14 | real snapshot with temporal + reports factors; GUL ≈ +18%; Scenario B dedup = 6 measured and recorded | [ ] |
@@ -54,38 +54,38 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 ## Track A · Data and Intelligence (`j-ami-l`)
 
 ### P0 Setup (0:00–0:45)
-- [ ] **A-01** · DB schema + connection — `app/db/schema.sql`, `app/db/conn.py`
+- [x] **A-01** (commit pending, by owner) · DB schema + connection — `app/db/schema.sql`, `app/db/conn.py`
   - Deps: B-01 · Ref: ARCH §9, §8
   - Accept: all tables from ARCH §9 (incl. `system_state`, `case`, `case_audit`), WAL + `foreign_keys` + `busy_timeout`; schema applies twice without error
   - Check (human): `make test K=schema` (schema applies twice, all ARCH §9 tables exist) · skim `schema.sql` against ARCH §9
-  - Review: —
+  - Review: [r] A-01 · app/db/{schema.sql,conn.py} + tests/test_schema.py · 18 tables (ARCH §9) with CHECK/FK/UNIQUE constraints, one-open-case-per-DMA index, WAL + FK + busy_timeout, idempotent init · T1 8 passed · T2 43 passed · T3 SKIP live (no B-01/Docker yet); substitute: schema applied twice on a real file, 18 tables, WAL on · T4 bad channel / unknown DMA / bad dma_id rejected · found + fixed: session() commit after executescript · range bb60abf..working tree · run with uv/Python 3.12 · approved 2025-12-04 by j-amil-l
 - [x] **A-02** (commit pending, by owner) · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
   - Deps: — · Ref: ARCH §6.1, §6.7, §8, §10; PLAN §3.3
   - Accept: every model in PLAN §3.3 with the ARCH field names; `FusedAssessment` has no `auto_dispatch` field; imports cleanly
   - Check (human): read `contracts.py` next to PLAN §3.3: no `auto_dispatch`, `alert_banglish` is Optional, `IngestResult` has `unchanged` · `make test K=contracts`
   - Review: [r] A-02 · contracts.py (15 models, extra fields forbidden, UTC-aware timestamps, bounded scores) + tests/test_contracts.py · T1 11 passed · T2 11 passed · T3 import/no auto_dispatch/alert_banglish optional/unchanged OK · T4 auto_dispatch + bad role rejected · range 1777ed7..working tree (uncommitted) · tests run with uv/Python 3.12 (Docker not usable yet) · B to review at S0 · approved 2025-12-04 by j-amil-l
-- [ ] **A-03** · Test harness — `tests/conftest.py` (shared)
+- [x] **A-03** (commit pending, by owner) · Test harness — `tests/conftest.py` (shared)
   - Deps: A-01 · Ref: ARCH §16.2
   - Accept: fixtures `tmp_db`, `seeded_db` (after A-10), `client` (FastAPI TestClient); `pytest -q` runs (0 tests ok)
   - Check (human): `make test` runs and reports 0+ passed with no errors
-  - Review: —
+  - Review: [r] A-03 · tests/conftest.py (data_dir, tmp_db, seeded_db, client, autouse env isolation: DB_PATH/AS_OF/SEED_ON_START/DATA_PACK_DIR) + test_nlp/test_schema switched to shared fixtures + 2 harness tests · T1 10 passed · T2 45 passed · T3 SKIP make test (no B-01); substitute: 45 tests collected and green · T4 missing Data_Pack → clear skips, no /var/lib writes; seeded_db/client skip until A-10/B-02 · range bb60abf..working tree (A-01 files still uncommitted) · uv/Python 3.12 · approved 2025-12-04 by j-amil-l
 
 ### P1 Core (0:45–2:30)
-- [ ] **A-04** · Loaders + entity detection — `app/ingest/loaders.py`, `detect.py`, `app/ingest/__init__.py::ingest_file`
+- [x] **A-04** (commit pending, by owner) · Loaders + entity detection — `app/ingest/loaders.py`, `detect.py`, `app/ingest/__init__.py::ingest_file`
   - Deps: A-01, A-02 · Ref: ARCH §5.1
   - Accept: every `samples/*` and `scenarios/*` file detected as its entity from headers/keys, **including `dma_boundaries.geojson` → `dma_boundaries`**; unknown file → `IngestResult` with an error, no crash
   - Check (human): `make test K=detect`: every sample/scenario file maps to the expected entity (printed table)
-  - Review: —
-- [r] **A-05** · NLP utils — `app/nlp/normalize.py`, `banglish.py`, `gazetteer.py`
+  - Review: [r] A-04 · app/ingest/{loaders,detect,__init__}.py + tests/test_detect.py · detection uses the Data_Pack schemas' required fields (+ GeoJSON → dma_boundaries, holdout rule) · ingest_file loads + detects + writes ingest_run, accepted stays 0 with an explicit 'not stored' warning until A-06..A-08 · T1 38 passed (all 18 pack files detected) · T2 76 passed · T3 SKIP make test (no B-01 in main); substitute: printed detection table · T4 unknown/partial/empty/bad JSON/scalar/.txt/binary → error, no crash, run recorded · uv/Python 3.12 · approved 2025-12-04 by j-amil-l
+- [x] **A-05** (commit pending, by owner) · NLP utils — `app/nlp/normalize.py`, `banglish.py`, `gazetteer.py`
   - Deps: — · Ref: ARCH §5.2, §6.2 `REPORT_TEXT_NORM`
   - Accept: NFC/chandrabindu-insensitive alias match (বেড়িবাধ = বেড়িবাঁধ); RPT-1010 and RPT-1020 detected `bn_latn`; bare "Mirpur" → `needs_review`; RPT-B-0005/0007/0009 → DMA-DHN-003 via landmark/text
   - Check (human): `make test K=nlp`: alias, `bn_latn` and bare-"Mirpur" cases pass; read the printed mapping for RPT-B-0005/0007/0009
-  - Review: [r] A-05 · app/nlp/{normalize,banglish,gazetteer}.py + tests/test_nlp.py · T1 24 passed · T2 35 passed · T3 all 15 pack reports mapped (B-0005/0007/0009 → DHN-003 via landmark), 3 language labels corrected · T4 empty/emoji/5000-char/unknown place → flagged, no crash · uncommitted · run with uv/Python 3.12
-- [ ] **A-06** · Normalization — `app/ingest/normalize.py`
+  - Review: [r] A-05 · app/nlp/{normalize,banglish,gazetteer}.py + tests/test_nlp.py · T1 24 passed · T2 35 passed · T3 all 15 pack reports mapped (B-0005/0007/0009 → DHN-003 via landmark), 3 language labels corrected · T4 empty/emoji/5000-char/unknown place → flagged, no crash · run with uv/Python 3.12 · approved 2025-12-04 by j-amil-l
+- [r] **A-06** · Normalization — `app/ingest/normalize.py`
   - Deps: A-04, A-05 · Ref: ARCH §5.2; CTX §12.5
   - Accept: pipe flags → arrays; `"null"` → None; Scenario C overlay → `dma_status` + `sensor_feed` only (no metric rows); `ground_truth_tag` → `metrics_eval` only
   - Check (human): `make test K=normalize` · confirm a Scenario C overlay created 0 `dma_metric` rows
-  - Review: —
+  - Review: [r] A-06 · app/ingest/normalize.py (typed records by target table for all 12 entities) + ingest_file wiring (gazetteer from DB landmark table, else CSV) + tests/test_normalize.py · pipe flags → lists, "null"/empty → None, unparseable numbers kept raw for A-07, Scenario C → dma_status 2 + sensor_feed 3 + 0 dma_metric, ground_truth_tag → metrics_eval only (5 sample + A 1 + D 2), reports re-labelled + DMA-resolved · T1 17 passed · T2 90 passed · T3 SKIP make test; substitute: all 18 pack files through ingest_file, 0 metric rows written · T4 malformed C JSON + bad report CSV → no crash, values kept for A-07; fixed misleading relabel warning on empty text · uv/Python 3.12
 - [ ] **A-07** · Validation + rejects — `app/ingest/validate.py`
   - Deps: A-06 · Ref: ARCH §5.4; CTX §12.6
   - Accept: `invalid_ingest.csv` → 0 accepted, 6 rejected with codes `schema:metered_consumption_kl:minimum`, `invalid_timestamp`, `unknown_dma`, `unknown_flag`, `not_numeric`, `missing_required:dma_id`; `ingest_run` + `ingest_reject` rows; WARN log per reject; metric `ingest_rows_total` incremented
@@ -319,7 +319,9 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 ## Contract log
 <!-- Append: - <time> · CONTRACT: <change> · by A/B · acked by the other: yes/no -->
 - 2025-12-04 · CONTRACT (A-02 draft): beyond PLAN §3.3 adds `SeriesPoint`, `TransitionRequest`, `FeedState`, `CrewCapacity`, and on `FusedAssessment` the additive fields `human_decides` (DESIGN case card) and `crew_note` ("waiting: no crew available") · by A · acked by B: pending (S0 review)
+- 2025-12-04 · CONTRACT (A-01 schema): case table is named `cases` (not `case`, an SQL keyword); ARCH §8–9 to be updated at S0. Also: `UNIQUE INDEX ux_cases_one_open_per_dma` enforces one open case per DMA in the DB, and `case_audit.from_state` is NULL on the creation row · by A · acked by B: pending (S0 review)
 
 ## Decisions
 <!-- Append decisions made during the build that aren't in the docs yet: - <time> · <decision> · <who> -->
+- 2025-12-04 · A-04: until B-02's `app/logging.py` is in `main`, ingest logs via stdlib `logging.getLogger('app.ingest')` with `extra={'event': ...}`; switch to `get_logger` after S0. `app/ingest/loaders.py::data_pack_dir()` reads `DATA_PACK_DIR` directly; unify with B's `app/config.py` after S0 · A
 - 2025-12-04 · A-05: `language_detected` can also be `mixed` (Bangla script + 2 or more Latin words), matching the schema's own enum; ARCH §5.2 listed only bn / bn_latn / en. Ambiguous stems ("mirpur", "মিরপুর") are derived automatically from the gazetteer, not hard-coded · A
