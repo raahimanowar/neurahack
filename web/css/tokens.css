@@ -1,0 +1,65 @@
+/* DESIGN.md §2 — dark-only tokens. No framework, no CDN. */
+:root {
+  --bg:           #0E0F11;
+  --surface:      #16181B;
+  --surface-2:    #1D2024;
+  --border:       #2A2D32;
+  --border-strong:#3A3E44;
+
+  --text:         #E8E9EB;
+  --text-2:       #A4A8AE;
+  --text-3:       #6E737A;
+
+  --accent:       #4C8DFF;
+  --accent-bg:    #14233D;
+
+  --loss:         #F0745A;  --loss-bg:     #2E1712;
+  --stale:        #F2B24C;  --stale-bg:    #2D2310;
+  --review:       #A78BFA;  --review-bg:   #231C3A;
+  --artifact:     #8B95A3;  --artifact-bg: #1E2228;
+  --resolved:     #4CC38A;  --resolved-bg: #12271D;
+
+  --f-anomaly:    #E8E9EB;
+  --f-hydraulic:  #A4A8AE;
+  --f-reports:    #6E737A;
+  --f-impact:     #4A4E55;
+
+  --radius:  8px;
+  --radius-lg: 12px;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url("../vendor/fonts/inter-latin-400-normal.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("../vendor/fonts/inter-latin-500-normal.woff2") format("woff2");
+  font-weight: 500; font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../vendor/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../vendor/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+  font-weight: 500; font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  src: url("../vendor/fonts/noto-sans-bengali-bengali-400-normal.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  src: url("../vendor/fonts/noto-sans-bengali-bengali-500-normal.woff2") format("woff2");
+  font-weight: 500; font-display: swap;
+}
+
+.hatch {
+  background: repeating-linear-gradient(135deg, var(--stale-bg) 0 6px, transparent 6px 10px);
+  color: var(--stale);
+}

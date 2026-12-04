@@ -1,0 +1,50 @@
+name: neurahack
+
+services:
+  app:
+    build: .
+    image: neurahack-app:v1
+    env_file: .env
+    environment:
+      DATA_PACK_DIR: /data_pack
+      DB_PATH: /var/lib/neurahack/neurahack.db
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"   # set APP_BIND=0.0.0.0 to expose on the LAN
+    volumes:
+      - ./Data_Pack/Data_Pack:/data_pack:ro
+      - app_data:/var/lib/neurahack
+    restart: unless-stopped
+
+  prometheus:                      # optional: docker compose --profile observe up -d
+    profiles: ["observe"]
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on:
+      app: { condition: service_healthy }
+
+  grafana:
+    profiles: ["observe"]
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus]
+
+  loadtest:                        # docker compose --profile test run --rm loadtest
+    profiles: ["test"]
+    image: neurahack-app:v1
+    command: ["python", "-m", "loadtest.run", "--base", "http://app:8000",
+              "--levels", "10,20,50", "--duration", "30", "--out", "/out/results.json"]
+    volumes:
+      - ./loadtest/results:/out
+    depends_on:
+      app: { condition: service_healthy }
+
+volumes:
+  app_data:
