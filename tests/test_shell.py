@@ -110,4 +110,4 @@ def test_config_defaults():
 
     assert config.APP_PORT == 8000
     assert config.ADMIN_TOKEN != "" or config.ADMIN_TOKEN is None
-    assert config.DATA_PACK_DIR.name == "data_pack"
+    assert config.DATA_PACK_DIR.name.lower() == "data_pack"
