@@ -2,31 +2,161 @@
 
 Instructions for coding agents working in this repository.
 
-## Primary rule: align with CONTEXT.md and DESIGN.md
+## 0. Sources of truth (read first)
 
-`CONTEXT.md` and `DESIGN.md` (repository root) are the **sources of truth** for this project. `CONTEXT.md` holds goals, scope, decisions, constraints, and data conventions; `DESIGN.md` holds the UI/product and technical design.
+| File | Holds | Wins on |
+|------|-------|---------|
+| `CONTEXT.md` | Brief, rubric (100 pts), scope, guardrails, data pack, scenarios, quirks | **What** to build and why; scoring; safety |
+| `ARCHITECTURE.md` | Final v1 stack, data flow, roles, fusion rules F1–F9, data model, API, Docker, tests, build order | **How** the backend, deploy and tests are built |
+| `DESIGN.md` | Dark-only UI tokens, components, pages, scenario → UI mapping | **How** it looks and what the UI must show |
 
 Before reading code, planning, or making any change:
 
-1. Read `CONTEXT.md` and `DESIGN.md` in full.
-2. Align every decision, file, and behavior with them — architecture, naming, tech stack, UI, wording, and scope.
-3. If either file is missing, unreadable, or does not cover the task: **ask the user** instead of inventing requirements or silently choosing a direction.
-4. If a user request conflicts with either file, point out the conflict and ask before proceeding; do not override the context on your own.
-5. If your work changes or adds a project decision, assumption, or constraint, propose an update to the relevant file and get confirmation before editing it.
+1. Read `CONTEXT.md`, `ARCHITECTURE.md` and `DESIGN.md` in full.
+2. Align every decision with them: architecture, naming, stack, UI, wording and scope.
+3. If a file is missing or doesn't cover the task: **ask the user**. Don't invent requirements.
+4. If a user request conflicts with these files, point out the conflict and ask before proceeding.
+5. If your work changes a decision, assumption or constraint, propose the doc update and get confirmation before editing the doc.
+6. Precedence on conflicts between the docs: `CONTEXT.md` (brief/guardrails) > `ARCHITECTURE.md` > `DESIGN.md`. Flag the conflict to the user.
 
-## Project boundaries (do not violate)
+---
 
-- This is the NeuraHack 2026 **Water Loss & Leak Prioritization Command Platform** brief plus the `Data_Pack/` input data. Work is synthetic/anonymized only.
-- Never make theft/illegal-use verdicts, change billing or service, control valves, auto-dispatch crews, or claim a confirmed leak before a human closes the case.
-- Never show high confidence on stale, late, missing, or conflicting data. Use `review_required`, lower confidence, and visible timestamps/ freeze markers.
-- `ground_truth_tag` is for offline validation only — never feed it into ranking or production logic.
-- Do not alter or "clean" the files under `Data_Pack/` in place. Treat them as immutable inputs; handle their quirks in ingest code instead.
-- Wording must stay safe: "suspected loss", "needs verification", "unusual pattern", "review required".
+## 1. Hard boundaries (never violate)
 
-## Engineering conventions
+- **Data:** synthetic/anonymized only. No real PII.
+- **Never:**
+  - make theft / illegal-use / fraud verdicts (`illegal_connection_review` is a review category only)
+  - change billing or service
+  - control valves
+  - **auto-dispatch crews**
 
-- Keep changes scoped to the task; follow existing structure, naming, and style.
+  There is no `auto_dispatch` field anywhere. Crew assignments are **suggestions**; a human clicks Assign.
+- Never call a leak "confirmed" before a human closes the case with a resolution code.
+- **Never show high confidence on stale, late, missing or conflicting data.** Cap confidence, set `review_required`, show timestamps and the "rank frozen at" marker (fusion F3, F5, F6, F8).
+- **`ground_truth_tag` is for offline validation only.** It goes only to the `metrics_eval` table and `eval/`. It must never be read by `app/roles/`, `app/fusion/` or ranking code.
+- **`Data_Pack/` is immutable.** Never edit, clean or move files under it. It is mounted read-only at `/data_pack` in Docker. Handle quirks in `app/ingest/normalize.py`.
+- **Original sample rows stay unchanged.** Generated rows have `source='generated'`, scenario rows `source='scenario_<x>'`.
+- **Safe wording everywhere** (UI, API strings, logs, docs): "suspected loss", "needs verification", "unusual pattern", "review required". Banned: "confirmed leak", "theft", "illegal", "fraud", "culprit".
+- **Explanations cite evidence fields only.** Templates (EN/BN) fill from `evidence`. Never invent readings. Any free text must be labelled "generic guidance".
+
+---
+
+## 2. Stack rules (from ARCHITECTURE.md; do not add alternatives without asking)
+
+- **Backend:** Python 3.12, FastAPI, uvicorn **1 worker**, Pydantic v2.
+- **Intelligence:** numpy, pandas, scikit-learn only. No GPU, no model downloads, no LLM calls, no LightGBM in v1.
+- **Validation:** `jsonschema` against `Data_Pack/Data_Pack/schemas/*.schema.json` + stdlib `csv`/`json`.
+- **Storage:** SQLite via stdlib `sqlite3`, WAL mode, schema in `app/db/schema.sql`. No ORM, no Postgres, no Redis.
+- **Frontend:** static HTML/CSS/JS + Alpine.js + MapLibre (no basemap tiles), served by FastAPI `StaticFiles`.
+  - **No npm, no bundler, no React/Tailwind.**
+  - **No CDN links.** Every library and font is vendored in `web/vendor/`.
+- **Observability:** `prometheus-client`, JSON logs to stdout, `/health`. Prometheus/Grafana only under the compose profile `observe`.
+- **Load test:** `loadtest/run.py` (httpx + asyncio). **Tests:** pytest.
+- **Deploy:** Docker Compose. One required service `app`; profiles `observe` and `test` are optional.
+- **New dependencies:** ask first. Pin them in `requirements.txt`, and make sure they install on `python:3.12-slim` without system packages.
+
+---
+
+## 3. Architecture rules
+
+### Layout (keep it; see ARCHITECTURE.md §14)
+`app/{ingest,gen,nlp,roles,fusion,cases,routes,db}`, `web/`, `tests/`, `eval/`, `loadtest/`, `ops/`, `docs/`.
+
+### Clock
+- Never use `datetime.now()` / `time.time()` for domain logic. Use `app.clock.as_of()` (env `AS_OF`, default `2025-12-01T18:00:00Z`).
+- Wall-clock time is only for logs and metrics.
+- All timestamps are UTC ISO-8601 with `Z`. Display local time (UTC+6) only in the UI and label it.
+
+### Ingest
+- Every entry point (upload, replay, CLI, seed) goes through the single `ingest_file()`.
+- Detect the entity → normalize → validate → write accepted rows → write rejects with a reason → log `ingest.completed`.
+- Reject reasons use the codes in ARCHITECTURE.md §4.3. `invalid_ingest.csv` must give **0 accepted, 6 rejected**.
+- Scenario C overlays carry flags only: **never** fabricate metric values, and never overwrite the original metric timestamps.
+- Scenario E merges by `wo_id`, preserves `assignee_role` and writes a `case_audit` row.
+
+### Roles (`app/roles/`)
+- Four roles: `temporal`, `hydraulic`, `reports`, `impact`. Each is its own module returning `RoleOutput` (ARCHITECTURE.md §5). Don't merge them or bypass the contract.
+- Every role must be able to return `status="unavailable"` without crashing the recompute, and must respect the admin toggle.
+- Bump the role `version` string when its logic changes.
+
+### Fusion (`app/fusion/`)
+- All cross-role logic lives in `policy.py` as numbered rules F1–F9. Add new rules as F10+ and document them in ARCHITECTURE.md §6.2.
+- Every fired rule is appended to `fusion_trace` and logged as `fusion.rule_fired`.
+- Output must include `confidence`, `confidence_label`, `review_required`, `factors` (per role), `evidence`, `caveats`, `disagreements`, `alternatives`, `next_step`, `fusion_trace`, `policy_version`, `model_versions`.
+- Bump `policy_version` on any change to weights or rules.
+- The crew allocator respects crew type, shift window and `max_jobs_per_shift`. Overflow → "waiting: no crew available".
+- The fallback ranker (`fallback.py`) never depends on any role, and always sets `review_required=true`, `mode="fallback"`.
+
+### Cases (`app/cases/`)
+- Transitions only via the state machine in `states.py`. Every transition writes `case_audit` and logs `case.transition`.
+- Keep `owner` (role) and `assignee` (crew) separate.
+
+### API (`app/routes/`)
+- Versioned under `/api/v1/`. Responses include the `X-Policy-Version` and `X-Snapshot-Version` headers.
+- `GET /api/v1/queue` serves the in-memory snapshot. Keep it fast; it's the load-test target.
+- `/api/v1/admin/*` requires `X-Admin-Token` = env `ADMIN_TOKEN`.
+- Errors return a clear message (no stack traces, no raw exception strings).
+
+### Frontend (`web/`)
+- Follow DESIGN.md tokens. **Dark mode only.** Colour is used only for the five states + accent, and never colour alone (hatch / word / meter).
+- The UI never writes to the DB directly; it only calls `/api/v1/*` via `web/js/api.js`.
+- Every queue row shows the 4-role factor bar. Every case card shows pattern, evidence, impact, next step, caveat, owner, status.
+
+---
+
+## 4. Security and hygiene
+
+- No hard-coded secrets. Config comes from env / `.env`. Commit only `.env.example`. `.env`, `*.db` and `loadtest/results/` are git-ignored.
+- Validate all inputs (Pydantic for bodies, jsonschema for data files). Limit upload size (e.g. 5 MB) and accept only CSV/JSON.
+- **Redact PII in logs:** phone numbers and emails in report text → `[redacted]`. Don't log raw report text at INFO.
+- The container runs as non-root `app`. Data_Pack is mounted `:ro`.
+
+---
+
+## 5. Observability rules
+
+- Use the structured logger only (no `print`). Required events: `seed.completed`, `ingest.completed`, `ingest.row_rejected`, `recompute.started/finished`, `role.failed`, `fusion.rule_fired`, `fallback.activated`, `case.transition`, `admin.toggle`.
+- New features that matter for the demo get a Prometheus metric (see ARCHITECTURE.md §11 for names).
+- `/health` must report the DB, seed status, each role's status, queue mode and versions.
+
+---
+
+## 6. Testing and verification (definition of done)
+
+A change is done only when:
+
+1. `docker compose up -d --build` starts and `/health` reports `ready`.
+2. `make test` (pytest) passes. It must keep these green:
+   - `invalid_ingest.csv` → 6 rejects with the expected reasons
+   - **Scenario B** → DHN-003 `review_required`, confidence ≤ 0.5, ranked below GUL-014 and MDP-007
+   - **Scenario C** → GUL-014 / MDP-007 confidence capped, `rank_frozen_at` set, original metric `ts` unchanged
+   - **B then C on the same baseline** (after `reset`) → both hold
+   - **Scenario E** → WO-8831 closed in audit, owner preserved, GUL-014 rank drops
+   - billing artifact (DHN-003 2025-11-30, Scenario A) never ranked as a leak
+3. UI changes are checked in a browser against DESIGN.md §6 (scenario → UI).
+4. No banned words were introduced (`grep -riE "confirmed leak|theft|illegal|fraud" app web` → only allowed contexts such as the `illegal_connection_review` enum and guardrail docs).
+
+If you can't run a check, say so explicitly. Never claim it passed.
+
+---
+
+## 7. Priorities and scope
+
+- Spend effort in rubric order: **Intelligence + fusion (25)** → **Operator app + cases (20)** → ingest/scenarios, resilience, deploy/observability (15 each) → docs (10).
+- **Never cut:** fusion F3/F5/F8, invalid-ingest rejects, B and C replays + reset, case audit, load-test numbers, one-command deploy.
+- **Cut first if behind:** Grafana profile, DB read-only toggle, map, Scenario D polish, IsolationForest.
+- Out of scope for v1: light mode, mobile, basemap tiles, LLMs, Kubernetes, extra services or containers.
+
+---
+
+## 8. Working conventions
+
+- Keep changes scoped to the task; follow the existing structure, naming and style.
 - Treat unfamiliar files as user work: investigate before editing or deleting.
-- Validate inputs, reject and log invalid ingest rows, and keep logs free of PII/secrets.
-- When touching intelligence or fusion logic, keep the three roles and the fusion/ranking outcome identifiable, and keep ranking factors and evidence inspectable in the UI.
-- After changes, verify locally (tests / build / health check). Commit with a clear message; push only when the user asks.
+- Small, readable functions; type hints on public functions; docstrings on role and fusion modules explaining the method.
+- Update docs together with code:
+  - new rule → ARCHITECTURE.md §6
+  - new endpoint → §9
+  - new data assumption → `docs/DATA_NOTE.md`
+  - new human-review boundary → `docs/RESPONSIBLE_DESIGN.md`
+- Commit with clear messages. **Push only when the user asks.** Never commit `.env`, DB files or load-test results.
