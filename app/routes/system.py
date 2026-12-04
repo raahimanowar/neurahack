@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import closing
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
@@ -21,12 +20,6 @@ def _utc(value: str | None) -> datetime | None:
         return None
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
-def _admin_token_state() -> str:
-    if config.ADMIN_TOKEN is None:
-        return "disabled"
-    return "insecure" if config.ADMIN_TOKEN == "change-me" else "ok"
 
 
 @router.get("/system")
@@ -62,6 +55,6 @@ def system_status() -> dict:
         feeds=feeds,
         crews=crews,
         toggles=state.disabled_targets(),
-        admin_token=_admin_token_state(),
+        admin_token=config.admin_token_state(),
     )
     return status.model_dump(mode="json")

@@ -68,6 +68,37 @@ body {
 
 #map { width: 100%; height: calc(100vh - 90px); background: var(--bg); }
 
+.queue-row { cursor: pointer; }
+.queue-row.selected { border-left: 2px solid var(--accent); }
+.factor-bar i.hatched {
+  background: repeating-linear-gradient(135deg, var(--stale) 0 3px, transparent 3px 6px) !important;
+}
+.evidence-line { color: var(--text-2); font-size: 11px; margin-top: 4px; }
+.row.muted { color: var(--text-3); }
+.confidence { color: var(--text-2); font-size: 11px; }
+.fallback-banner {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.alert-tabs { display: inline-flex; gap: 4px; margin-left: 8px; }
+.alert-tabs button { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
+  border-radius: var(--radius); font: inherit; font-size: 11px; padding: 2px 6px; }
+.alert-tabs button.active { color: var(--accent); border-color: var(--accent); }
+.row.caveat { color: var(--stale); }
+.row.disagreement { border-left: 2px solid var(--review); }
+.row.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row.actions select, .row.actions input {
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); font: inherit; padding: 3px 6px;
+}
+.audit-row { display: flex; gap: 8px; padding: 6px 8px; font-size: 11px; color: var(--text-2); }
+.toast {
+  position: fixed; right: 16px; bottom: 16px; z-index: 10;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 8px 12px; font-size: 12px;
+}
+
 .drop-zone {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);

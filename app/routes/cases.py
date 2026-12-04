@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
-from contextlib import closing
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
-from app.cases.service import case_summary, transition
+from app import runtime
+from app.cases.service import transition
 from app.contracts import AuditRow, CaseSummary, TransitionRequest
 from app.db import conn as db
 
@@ -75,13 +75,14 @@ def transition_case(case_id: str, body: TransitionRequest) -> dict:
             own, case_id, to=body.to, actor=body.actor, actor_role=body.actor_role,
             note=body.note, resolution_code=body.resolution_code, assignee=body.assignee,
         )
-        return audit.model_dump(mode="json")
     except ValueError as exc:
         message = str(exc)
         status = 403 if "cannot move" in message or "cannot use resolution code" in message else 409
         raise HTTPException(status_code=status, detail=message) from exc
     finally:
         own.close()
+    runtime.recompute("case_transition")  # case summaries live in the precomputed detail
+    return audit.model_dump(mode="json")
 
 
 @router.get("/cases/{case_id}/audit")
