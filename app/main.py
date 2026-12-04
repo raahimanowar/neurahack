@@ -16,16 +16,19 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from app import config, metrics, runtime  # noqa: F401 - metrics are registered on import
+from app import config, metrics, runtime, state  # noqa: F401 - metrics are registered on import
 from app.clock import as_of
 from app.db import conn as db
 from app.logging import get_logger
+from app.routes import admin as admin_routes
 from app.routes import cases as cases_routes
+from app.routes import clock as clock_routes
 from app.routes import dma as dma_routes
 from app.routes import health as health_routes
 from app.routes import ingest as ingest_routes
 from app.routes import map as map_routes
 from app.routes import queue as queue_routes
+from app.routes import scenarios as scenario_routes
 from app.routes import system as system_routes
 from app.routes.queue import current_snapshot
 
@@ -43,6 +46,20 @@ app = FastAPI(
     version="v1",
     lifespan=lifespan,
 )
+
+
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def read_only_guard(request: Request, call_next) -> Response:
+    """`fail/db_readonly` (ARCHITECTURE.md §11): reads keep serving the snapshot,
+    writes answer 503 until restore. Admin paths stay usable so it can be undone."""
+    if (request.method in WRITE_METHODS and state.is_disabled("db_readonly")
+            and not request.url.path.startswith("/api/v1/admin/")):
+        return JSONResponse(status_code=503,
+                            content={"error": "read_only", "detail": "read-only, retry later"})
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -113,6 +130,9 @@ app.include_router(queue_routes.router, prefix="/api/v1")
 app.include_router(dma_routes.router, prefix="/api/v1")
 app.include_router(map_routes.router, prefix="/api/v1")
 app.include_router(system_routes.router, prefix="/api/v1")
+app.include_router(admin_routes.router, prefix="/api/v1")
+app.include_router(scenario_routes.router, prefix="/api/v1")
+app.include_router(clock_routes.router, prefix="/api/v1")
 
 # Mounted last so API routes are matched before static files.
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
