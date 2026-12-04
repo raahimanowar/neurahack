@@ -110,11 +110,13 @@ def test_requirements_are_pinned():
 def test_health_endpoint_responds(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from app.db import conn as db
+    import app.fixtures as fixtures
 
     from app.main import app
 
     path = tmp_path / "clock.db"
     monkeypatch.setenv("DB_PATH", str(path))
+    monkeypatch.setattr(fixtures, "ENGINE_FIXTURE", "fresh")
     own = db.connect(path)
     try:
         db.init_db(own)
@@ -123,7 +125,7 @@ def test_health_endpoint_responds(tmp_path, monkeypatch):
     response = TestClient(app).get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
-    assert response.json()["mode"] == "skeleton"
+    assert response.json()["mode"] == "normal"
 
 
 def test_unknown_path_is_a_clean_404():

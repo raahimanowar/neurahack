@@ -1,0 +1,164 @@
+{
+  "snapshot_version": 3,
+  "as_of": "2025-12-01T18:00:00Z",
+  "generated_at": "2025-12-01T18:00:05Z",
+  "mode": "normal",
+  "policy_version": "policy-1.0",
+  "model_versions": {
+    "temporal": "1.0",
+    "hydraulic": "1.0",
+    "reports": "1.0",
+    "impact": "1.0"
+  },
+  "roles": {
+    "temporal": "degraded",
+    "hydraulic": "degraded",
+    "reports": "ok",
+    "impact": "ok"
+  },
+  "items": [
+    {
+      "dma_id": "DMA-MDP-007",
+      "rank": 1,
+      "priority": 0.54,
+      "pattern": [
+        "night_flow_uplift",
+        "apparent_loss_widening"
+      ],
+      "confidence": 0.35,
+      "confidence_label": "low",
+      "review_required": true,
+      "factors": {
+        "temporal": {
+          "score": 0.78,
+          "confidence": 0.425,
+          "status": "degraded"
+        },
+        "hydraulic": {
+          "score": 0.9,
+          "confidence": 0.2,
+          "status": "degraded"
+        },
+        "reports": {
+          "score": 0.0,
+          "confidence": 0.3,
+          "status": "ok"
+        },
+        "impact": {
+          "score": 0.86,
+          "confidence": 0.45,
+          "status": "degraded"
+        }
+      },
+      "evidence": {
+        "nf_uplift_pct": 56.0,
+        "loss_kl": 160,
+        "pressure_kpa": 128
+      },
+      "next_step": "Pressure survey then acoustic verify",
+      "caveats": [
+        "Pressure sensor offline since 2025-12-01T10:05Z."
+      ],
+      "evidence_frozen_at": "2025-12-01T10:05:00Z",
+      "disagreements": [],
+      "alternatives": [],
+      "human_decides": [
+        "Whether to excavate after verification"
+      ],
+      "suggested_crew": "CREW-N1",
+      "crew_note": null,
+      "case_id": "CASE-WO-9012",
+      "fusion_trace": [
+        "F5",
+        "F8"
+      ],
+      "policy_version": "policy-1.0",
+      "model_versions": {
+        "temporal": "1.0",
+        "hydraulic": "1.0",
+        "reports": "1.0",
+        "impact": "1.0"
+      },
+      "alert_en": "Suspected loss in DMA-MDP-007. Needs verification; confidence low.",
+      "alert_bn": "DMA-MDP-007 এলাকায় সন্দেহজনক ক্ষতি। যাচাই প্রয়োজন; আস্থা low।",
+      "alert_banglish": "DMA-MDP-007 e suspect loss. Verify korar dorkar; confidence low."
+    },
+    {
+      "dma_id": "DMA-GUL-014",
+      "rank": 2,
+      "priority": 0.51,
+      "pattern": [
+        "night_flow_uplift",
+        "apparent_loss_widening",
+        "report_cluster"
+      ],
+      "confidence": 0.33,
+      "confidence_label": "low",
+      "review_required": true,
+      "factors": {
+        "temporal": {
+          "score": 0.69,
+          "confidence": 0.3,
+          "status": "degraded"
+        },
+        "hydraulic": {
+          "score": 0.67,
+          "confidence": 0.32,
+          "status": "degraded"
+        },
+        "reports": {
+          "score": 0.33,
+          "confidence": 0.5,
+          "status": "ok"
+        },
+        "impact": {
+          "score": 0.59,
+          "confidence": 0.32,
+          "status": "degraded"
+        }
+      },
+      "evidence": {
+        "nf_uplift_pct": 18.1,
+        "loss_kl": 72,
+        "reports_unique": 2,
+        "wo": "WO-8831",
+        "wo_age_d": 13.4
+      },
+      "next_step": "Acoustic crew: verify before excavation",
+      "caveats": [
+        "Pressure feed stale since 2025-12-01T14:32Z. Assessment uses data up to 14:32Z."
+      ],
+      "evidence_frozen_at": "2025-12-01T14:32:00Z",
+      "disagreements": [
+        "Night-flow uplift while the pressure feed is stale"
+      ],
+      "alternatives": [
+        "DMA review",
+        "Wait for live pressure"
+      ],
+      "human_decides": [
+        "Whether to excavate after verification"
+      ],
+      "suggested_crew": "CREW-N1",
+      "crew_note": null,
+      "case_id": "CASE-WO-8831",
+      "fusion_trace": [
+        "F4",
+        "F5",
+        "F8"
+      ],
+      "policy_version": "policy-1.0",
+      "model_versions": {
+        "temporal": "1.0",
+        "hydraulic": "1.0",
+        "reports": "1.0",
+        "impact": "1.0"
+      },
+      "alert_en": "Suspected loss in DMA-GUL-014. Needs verification; confidence low.",
+      "alert_bn": "DMA-GUL-014 এলাকায় সন্দেহজনক ক্ষতি। যাচাই প্রয়োজন; আস্থা low।",
+      "alert_banglish": "DMA-GUL-014 e suspect loss. Verify korar dorkar; confidence low."
+    }
+  ],
+  "unranked": [],
+  "recompute_ms": 12.0
+}

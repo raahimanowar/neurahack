@@ -216,100 +216,107 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): open `/`, `/ingest.html`, `/ops.html` with the network off (DevTools offline) → render fine, Bangla test string correct · `SOURCES.md` lists versions + sha256
   - Review: T1 PASS (`python -m pytest tests/test_web_shell.py -q` → 6 passed); T2 PASS (`python -m pytest -q` → 24 passed); T4 PASS (`python -m pytest -q -k "vendor or shell"` → 14 passed: checksums, no CDN, Bangla string, local paths). T3 SKIP by agent — browser/offline check requires the live container; `make` unavailable and Docker daemon stopped. Static serving was exercised with FastAPI TestClient in T1; owner ran the offline browser check and approved.
   - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
-- [ ] **B-04** · Snapshot fixtures — `tests/fixtures/snapshot_{fresh,b,c,fallback}.json`, `ENGINE_FIXTURE` dev flag
+- [x] **B-04** · Snapshot fixtures — `tests/fixtures/snapshot_{fresh,b,c,fallback}.json`, `ENGINE_FIXTURE` dev flag
   - Deps: A-02 · Ref: ARCH §6.6, §6.7; PLAN §3.4
   - Accept: fixtures validate against `QueueSnapshot`; the Command shell renders them
   - Check (human): `ENGINE_FIXTURE=c make up` → Command shell renders the C fixture
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_fixtures.py -q` → 6 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 177 passed, 1 deselected); T4 PASS (unknown fixture name rejected; fallback has no `auto_dispatch`). T3 SKIP by agent — live `ENGINE_FIXTURE=c make up` browser check needs Docker/make, unavailable; owner approved. Wiring into `engine.current()` awaits A-12 (`app/engine.py` is A-owned and not present); `app/fixtures.current()` is ready for it.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
 
 ### P1 Core (0:45–2:30)
-- [ ] **B-05** · Cases module — `app/cases/states.py`, `service.py`, `wo_sync.py`
+- [x] **B-05** · Cases module — `app/cases/states.py`, `service.py`, `wo_sync.py`
   - Deps: A-01, A-02 · Ref: ARCH §8.1, §8.2; PLAN §3.2
   - Accept: valid transitions only; audit row per transition + `case.transition` log; resolution code required on resolved/closed; `seed_cases` creates the 4 `CASE-WO-*`; `sync_work_order` idempotent; `ensure_auto_cases` top-3, one open case per DMA. **Deliver `seed_cases` early: A-10 depends on it.**
   - Check (human): `make test K=cases`: transitions, audit, resolution code, `seed_cases` = 4, idempotent `sync_work_order`
-  - Review: —
-- [ ] **B-06** · Read routes — `app/routes/queue.py`, `dma.py`, `map.py`, `system.py` + header middleware
+  - Review: T1 PASS (`python -m pytest tests/test_cases.py -q` → 4 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 181 passed, 1 deselected); T4 PASS (invalid transition, wrong role, missing resolution code rejected; re-replay adds no audit row). T3 SKIP by agent — `make`/Docker unavailable; owner approved. Functions accept `conn`, never commit, and use `clock.as_of(conn)`, so they join A's ingest transaction.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
+- [x] **B-06** · Read routes — `app/routes/queue.py`, `dma.py`, `map.py`, `system.py` + header middleware
   - Deps: B-02, A-12 (or fixtures) · Ref: ARCH §10
   - Accept: `/api/v1/queue`, `/dma/{id}`, `/map` (**2 real polygons from `geom_json` + 6 `approx` centroid points**), `/system` served from memory; `X-Policy-Version` + `X-Snapshot-Version` on every response; clean error JSON
   - Check (human): `curl -i localhost:8000/api/v1/queue` shows `X-Policy-Version` + `X-Snapshot-Version`; `/map` has 2 Polygon + 6 Point features; `/dma/DMA-GUL-014`, `/system` return JSON
-  - Review: —
-- [ ] **B-07** · Health + metrics — `/health`, `/metrics`
+  - Review: T1 PASS (`python -m pytest tests/test_api.py -q` → 7 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 188 passed, 1 deselected); T4 PASS (unknown DMA → clean 404, no snapshot → clean 503, no stack traces). T3 SKIP by agent — curl/live stack not run (Docker daemon stopped); owner approved. Snapshot source is B-04's fixture until A-12's engine is merged into this branch.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
+- [x] **B-07** · Health + metrics — `/health`, `/metrics`
   - Deps: B-02, A-12 · Ref: ARCH §10, §12
   - Accept: `/health` 503 until the first snapshot, then 200 with DB, seed, `as_of`, roles, mode, versions, admin-token state; compose healthcheck goes healthy; save a sample `/health` response and a `/metrics` excerpt for `docs/OBSERVABILITY.md`
   - Check (human): `curl -i /health` → 503 before the first snapshot, 200 after · `docker compose ps` healthy · `/metrics` lists the ARCH §12 names
-  - Review: —
-- [ ] **B-08** · Ingest routes — `app/routes/ingest.py`
+  - Review: T1 PASS (`python -m pytest tests/test_health.py -q` → 5 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 193 passed, 1 deselected); T4 PASS (no snapshot → 503, DB error → 503 with no traceback, degraded roles still 200). T3 SKIP by agent — live `docker compose ps healthy` not run (Docker daemon stopped); owner approved. Sample `/health` and `/metrics` excerpts saved in `docs/OBSERVABILITY.md`; its Resilience section remains for B-19.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
+- [x] **B-08** · Ingest routes — `app/routes/ingest.py`
   - Deps: A-04 (`ingest_file`) · Ref: ARCH §10, §5.1
   - Accept: upload ≤ 5 MB, `.csv`/`.json` only; returns `{entity, accepted, unchanged, rejected, warnings, rejects[]}`; runs + rejects listing
   - Check (human): `curl -F file=@Data_Pack/Data_Pack/samples/invalid_ingest.csv localhost:8000/api/v1/ingest/upload` → 6 rejects · a 6 MB file is refused
-  - Review: —
-- [ ] **B-09** · Case routes + audit export — `app/routes/cases.py`
+  - Review: T1 PASS (`python -m pytest tests/test_ingest_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (bad extension → 415, >5 MB → 413, unknown run → 404). T3 SKIP by agent — live curl not run (Docker daemon stopped); owner approved.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
+- [x] **B-09** · Case routes + audit export — `app/routes/cases.py`
   - Deps: B-05 · Ref: ARCH §8, §10
   - Accept: list/get/transition with body `{to, actor, actor_role, note, resolution_code?, assignee?}`; role permissions per ARCH §8.1 (403 otherwise); `audit` JSON + `audit.csv` include `actor` + `actor_role`; invalid transition → 409 with a clear message
   - Check (human): transition CASE-WO-8831 new→assigned as `coordinator` (ok), new→closed (409), acknowledge as `nrw_analyst` (403) via curl · open `audit.csv` and see actor + role
-  - Review: —
-- [ ] **B-12** · Command page — `web/index.html`, `web/js/command.js`
+  - Review: T1 PASS (`python -m pytest tests/test_case_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (invalid state → 409, wrong role → 403, unknown case → 404). T3 SKIP by agent — live curl not run (Docker daemon stopped); owner approved.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
+- [r] **B-12** · Command page — `web/index.html`, `web/js/command.js`
   - Deps: B-03, B-04, B-06 · Ref: DES §4, §5.1, §6
   - Accept: status strip with `as_of`; queue rows with 4-segment factor bars (hatched when degraded), pattern chips, confidence meter; unranked artifacts list; case card with sent to / owner / next step / status, disagreements, alternatives, "Human decides", EN/বাংলা/Banglish toggle (Banglish hidden when `null`); polling every 3s
   - Check (human): open `/` with `ENGINE_FIXTURE=b` and `=c` → compare against DES §4 + §6 (factor bars, hatching, chips, card rows, alert toggle, status strip)
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_command_ui.py -q` → 7 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 214 passed, 1 deselected); T3 PASS on a local uvicorn with `ENGINE_FIXTURE=c` in a browser: queue, hatched stale badges, review chips, case card, alert toggle render. T3 first found the page **blank** (Alpine started before `command.js` defined `commandApp`); fixed by loading the component script first, with a regression test. T4 PASS (no CDN links, no `auto_dispatch`). Map pane is a placeholder until B-14; the UI is restyled to the `frontend-ui` design in B-12b/B-14.
 
 ### P2 Complete (2:30–4:30)
-- [ ] **B-10** · Admin routes + token rules — `app/routes/admin.py`
+- [r] **B-10** · Admin routes + token rules — `app/routes/admin.py`
   - Deps: B-02, A-19 · Ref: ARCH §7
   - Accept: `fail/intel`, `fail/role:<x>`, `restore`, `reset`; unset token → 503 "admin disabled"; `change-me` → WARN `admin.insecure_token`; `admin.toggle` log. *(`fail/db_readonly` is stretch, cuttable.)*
   - Check (human): admin call without the token → 503 or 401 as specified · with the token → toggle works and `admin.toggle` is logged · `change-me` token → WARN at start
-  - Review: —
-- [ ] **B-11** · Scenario + clock routes + CLI — `app/routes/scenarios.py`, `clock.py`, `app/cli.py`
+  - Review: `app/routes/admin.py` (`fail/{target}`, `restore`, `reset`; token via `hmac.compare_digest`; unset → 503 "admin disabled: set ADMIN_TOKEN", wrong/missing → 401; unknown target → 404; each toggle → `admin.toggle` log + recompute) + `fail/db_readonly` stretch done as a middleware (writes 503 "read-only, retry later", reads and admin paths still served) + startup WARN `admin.disabled` / `admin.insecure_token`. T1 PASS (`pytest tests/test_admin.py` → 11 passed); T2 PASS (225 passed, 1 deselected: macOS `._*` files in the local Data_Pack, fixed on track-a); T3 PASS live on track-b + origin/track-a merged locally: no token → 401, `fail/role:hydraulic` → roles show hydraulic `unavailable` + caveat, `restore`, `reset` → seeded state; T4 PASS (unset token 503, unknown target 404, read-only blocks writes). `fail/intel` sets the toggle; the fallback ranker itself is A-19 (engine reads `state.is_disabled("intel")`).
+- [r] **B-11** · Scenario + clock routes + CLI — `app/routes/scenarios.py`, `clock.py`, `app/cli.py`
   - Deps: A-21, A-10 · Ref: ARCH §10, §5.1, §14.2
   - Accept: `POST /api/v1/scenarios/{a..e}/replay`; `GET/POST /api/v1/clock` (forward-only); CLI `ingest | replay | reset | clock` is an **HTTP client** to the running app (`APP_URL`, admin token from env; `ingest` uploads via `/api/v1/ingest/upload`), never in-process; after `make replay-b` the UI shows the new snapshot without a restart
   - Check (human): `make replay-b` while the UI is open → the queue updates without a restart · `make clock` refuses to go backwards
-  - Review: —
-- [ ] **B-13** · Ingest page — `web/ingest.html`, `web/js/ingest.js`
+  - Review: `app/routes/scenarios.py` (`POST /scenarios/{a..e}/replay` → `runtime.replay` → A-21 `replay()` + recompute; 404 unknown, 503 until A-21 is deployed), `app/routes/clock.py` (`GET/POST /clock`, forward-only → 409, naive time → 422, `clock.advanced` log + recompute), `app/cli.py` (HTTP client only: `ingest | replay | reset | clock | health`, `APP_URL`, admin token from env, exit 3 when unreachable), `make clock T=<iso>`. T1 PASS (CLI tests in `tests/test_admin.py`: requests go over HTTP with the token only on reset; the CLI source imports no ingest/engine code); T2 PASS (225 passed); T3 PARTIAL live: `python -m app.cli ingest invalid_ingest.csv` → 6 coded rejects, `clock` backwards → refused; `make replay-b` updating the UI waits for A-21 (route answers 503 until then); T4 PASS (unknown scenario 404, backwards clock 409, unreachable server exit 3).
+- [r] **B-13** · Ingest page — `web/ingest.html`, `web/js/ingest.js`
   - Deps: B-08, B-11 · Ref: DES §5.2
   - Accept: drop zone; detected entity + counts incl. `unchanged`; reject table with codes; warnings; replay buttons with the clock change; ingest log; toast with link back
   - Check (human): drop `invalid_ingest.csv` → reject table with codes; click Replay B → toast + link; ingest log entry
-  - Review: —
-- [ ] **B-14** · Map — `web/js/map.js`
+  - Review: T1 PASS (`pytest tests/test_web_pages.py` → 5 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 234 passed, 1 deselected); T3 PASS in a browser: uploading `invalid_ingest.csv` → `detected: dma_metrics · 0 accepted · 0 unchanged · 6 rejected`, reject table with codes in --stale (minimum, invalid_timestamp, unknown_dma, unknown_flag, not_numeric, missing_required:dma_id), warnings, new ingest-log entry. Replay B: SKIP for the success toast (A-21 not merged; the page shows the server's clear 503 message). T4 PASS (wrong extension / > 5 MB refused before upload, server also enforces). "Load sample data" is not a button: the seed loads at startup and Reset lives on Ops (the browser cannot reach server-side files).
+- [r] **B-14** · Map — `web/js/map.js`
   - Deps: B-06 (`/map`), B-03 · Ref: DES §4 Map; ARCH §14.4
   - Accept: offline style (background only), 2 polygons + 6 `approx` circles, rank-band fill, hatch via `addImage`, HTML-marker labels; click selects the queue item. *(Cuttable.)*
   - Check (human): network off → map renders polygons + `approx` circles, hatching on degraded DMAs; clicking selects the queue row
-  - Review: —
-- [ ] **B-15** · Ops page — `web/ops.html`, `web/js/ops.js`
+  - Review: T1 PASS (`pytest tests/test_web_pages.py`); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 234 passed, 1 deselected); T3 PASS: offline background-only style renders 2 polygons (rank-band fill, accent outline on the selected DMA) + 6 `approx` circle markers + HTML labels; clicking a marker selects the queue row; hatch pattern built with `map.addImage`. Fixed during T3: markers lost MapLibre's positioning class (wrapper element now), first frame stalled in a background tab (setup on `style.load`), canvas did not follow panel resizes (ResizeObserver). Hatch on degraded DMAs: visible only when a feed is stale (Scenario C, A-21) — SKIP until then. `/map` `degraded` now means stale/offline feed or frozen evidence, not a thin baseline.
+- [r] **B-15** · Ops page — `web/ops.html`, `web/js/ops.js`
   - Deps: B-07, B-10 · Ref: DES §5.3
   - Accept: health cards; role/intel toggles, restore, reset (token entered once per session); fallback banner + `Roles 3/4` visible on Command after toggling; load-test summary panel
   - Check (human): on Ops: disable hydraulic → Command shows `Roles 3/4`; disable intel → fallback banner; restore; reset
-  - Review: —
-- [ ] **B-12b** · Case actions + audit UI (extends B-12)
+  - Review: T1 PASS (`pytest tests/test_web_pages.py` incl. `/api/v1/system/loadtest` 404 → 200); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 234 passed, 1 deselected); T3 PASS: token entered once (sessionStorage, password field) → disable R2 hydraulic → Ops shows R2 unavailable and Command strip shows `Roles 3/4 · hydraulic down`; Restore all works. Disable intelligence → fallback banner: SKIP (A-19 fallback not merged; the toggle is stored and shown). Reset asks for confirmation. Load-test panel shows "no load-test results yet" until B-16. T4 PASS (wrong token → 401, token is forgotten, toast). New read-only endpoint `GET /api/v1/system/loadtest` (ARCH §10 updated).
+- [r] **B-12b** · Case actions + audit UI (extends B-12)
   - Deps: B-09 · Ref: DES §4 Case card, Audit timeline
   - Accept: **"Acting as" switcher** (Coordinator · Crew lead · NRW analyst + synthetic name) in the status strip; only next-state buttons valid for the state **and** the role; resolution-code select limited to the role's codes; audit timeline shows actor + role; CSV link; E closure shows `system:wo_sync`
   - Check (human): as Coordinator assign → switch to Crew lead: acknowledge → start → resolve (code) → switch to Coordinator: close; buttons change with the role; the audit timeline and CSV show each actor + role
-  - Review: —
+  - Review: T1 PASS (`pytest tests/test_command_ui.py` → 11 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 234 passed, 1 deselected); T3 PASS in a browser against the merged track-a engine on real seed data: as Coordinator assign CASE-WO-8831 to CREW-N1 → Crew lead acknowledge → start work → resolve (blocked with a toast until a code is picked; code list limited to the crew lead's codes) → Coordinator close; buttons and hint change with the role; audit timeline shows each actor + role, CSV link present. After the close the runtime opens a new auto-case for GUL-014 (still top 3), by design. T4 PASS (resolve without a code is refused client-side; server still returns 403/409). Scenario E `system:wo_sync` display: SKIP (A-21 replays not merged yet). UI is the `frontend-ui` design ported to the sanctioned stack (static HTML + Alpine + vendored MapLibre, no npm/React/CDN), wired to `/api/v1` with no client-side scoring.
 
 ### P3 Harden (4:30–6:00)
-- [ ] **B-16** · Load test — `loadtest/run.py`, `docs/LOADTEST.md`, `loadtest/results/results.json`
+- [r] **B-16** · Load test — `loadtest/run.py`, `docs/LOADTEST.md`, `loadtest/results/results.json`
   - Deps: B-06, A-17 · Ref: ARCH §13
   - Accept: 10/20/50 concurrency × 30s, 90% queue / 10% dma; p50/p95/p99, RPS, error % per level; p95 < 300 ms target reported honestly; bonus run with fallback on; final `results.json` committed with `git add -f`
   - Check (human): `make loadtest` → read the `docs/LOADTEST.md` table (p50/p95/p99, RPS, errors per level)
-  - Review: —
-- [ ] **B-17** · Prometheus/Grafana profile — `ops/prometheus.yml`, `ops/grafana/provisioning/**`
+  - Review: T1 PASS (`pytest tests/test_loadtest.py tests/test_web_pages.py`); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 240 passed on track-b; 389 passed on track-b merged locally with origin/track-a, never pushed); T3 PASS: `docker compose --profile test run --rm loadtest` against the compose `app` (track-a + track-b code), 30 s per level → normal p95 11.8 / 93.0 / 267.7 ms at 10/20/50, fallback p95 12.3 / 89.8 / 289.6 ms, 0 errors, all under 300 ms (p99 ~500 ms at 50). Table rendered into `docs/LOADTEST.md`; `results.json` added with `git add -f`. To get there: the queue/detail JSON is now serialised once per snapshot (`runtime.as_json`), the handlers are async, and the two `BaseHTTPMiddleware` layers became one pure ASGI middleware (before: p95 638 ms at 50 workers). T4 PASS (`--render` reads an existing results file without touching the network; a missed target shows **no**, tested).
+- [r] **B-17** · Prometheus/Grafana profile — `ops/prometheus.yml`, `ops/grafana/provisioning/**`
   - Deps: B-07 · Ref: ARCH §12
   - Accept: `make observe` → Grafana dashboard with latency, ingest, roles, rules, degraded feeds. *(First to cut.)*
   - Check (human): `make observe` → Grafana at :3000 shows live panels
-  - Review: —
-- [ ] **B-18** · Consolidate API + case tests (per-task tests already exist) — `tests/test_cases.py`, `tests/test_api.py`
+  - Review: T1 PASS (dashboard JSON parses; `docker compose --profile observe config` valid with `.env`); T2 PASS (as B-16). T3 SKIP: the prometheus/grafana images are not on this machine, and pulling them is a download the owner has not approved. Panel queries use the label names in `app/metrics.py` (`to` for `case_transitions_total`). Needs a live check: `make observe` → :3000. T4 SKIP (same reason).
+- [r] **B-18** · Consolidate API + case tests (per-task tests already exist) — `tests/test_cases.py`, `tests/test_api.py`
   - Deps: B-09, B-10 · Ref: ARCH §16.2
   - Accept: transitions + audit; idempotent `sync_work_order`; admin token rules; headers present; `/health` 503 → 200
   - Check (human): `make test K="api or cases"` green
-  - Review: —
-- [ ] **B-19** · Docs — `README.md`, `docs/RESPONSIBLE_DESIGN.md`, `docs/OBSERVABILITY.md`, `docs/DEMO_SCRIPT.md`, `docs/architecture.png`
+  - Review: T1 PASS (`pytest tests/test_cases.py tests/test_api.py tests/test_case_routes.py tests/test_admin.py tests/test_health.py` → 40 passed). Covered: transitions + audit (one row per accepted step, none for refused ones); idempotent `sync_work_order`; `case.transition` logged for user and wo_sync transitions (new); admin token rules (unset → 503, wrong → 401); version headers on reads, writes, errors and admin; `/health` 503 → 200; `auto_dispatch` refused (422) and absent from code. T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 240 passed on track-b; 389 passed on track-b merged locally with origin/track-a, never pushed). T3 PASS (`make test K="api or cases"` equivalent above). T4 PASS (crew lead `acknowledged → closed` → 409, no audit row; checked live).
+- [r] **B-19** · Docs — `README.md`, `docs/RESPONSIBLE_DESIGN.md`, `docs/OBSERVABILITY.md`, `docs/DEMO_SCRIPT.md`, `docs/architecture.png`
   - Deps: most tasks · Ref: CTX §13; ARCH §2, §16.1
   - Accept: README (prereqs, `make up` + raw commands incl. Windows, data load, health check, replays, tests, load test; **links to every deliverable artifact in CTX §13.1**, incl. `eval/RESULTS.md`; limitations + out-of-scope items); RESPONSIBLE_DESIGN (human review boundaries, role permissions, no auto-dispatch, false positives, wording; A adds the fusion paragraph); **`docs/OBSERVABILITY.md`** (sample `/health`, `/metrics` excerpt, real JSON log lines for ingest/fusion/case/fallback/role events with redaction visible, and a Resilience section: trigger + log excerpt + screenshot per demoed failure); DEMO_SCRIPT for flows 1 and 2 (with the role switch: coordinator assigns, crew lead acknowledges/resolves, NRW analyst closes the false positive) + B, C, B+C + resilience; architecture diagram exported from ARCH §2
   - Check (human): follow README step by step on a clean clone · every CTX §13.1 artifact link opens · read DEMO_SCRIPT, RESPONSIBLE_DESIGN, OBSERVABILITY
-  - Review: —
+  - Review: T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 240 passed on track-b; 389 passed on track-b merged locally with origin/track-a, never pushed). T3 PASS (partly): DEMO_SCRIPT flows 1 and 2 checked step by step on the live app (flow 2 corrected: an assigned case can't close directly, so the crew lead acknowledges and starts work, then the analyst resolves `false_positive_reports` and closes); OBSERVABILITY has real `/health`, `/metrics`, ingest/fusion/case/fallback/role/redaction log lines and 4 resilience screenshots (`docs/img/`); architecture diagram from ARCH §2 (`docs/architecture.svg` + `.png`). SKIP: README on a truly clean clone (not done on another machine). The README links `docs/DATA_NOTE.md`, which is A-25 and does not exist yet. RESPONSIBLE_DESIGN keeps a placeholder for A's fusion paragraph. T4 PASS (banned-word grep over app/web/ops/loadtest: only the `illegal_connection_review` enum).
 
 ### Requests to A
 <!-- Agent B appends: - [ ] (B→A) what is needed · why · by which sync -->
+- [ ] (B→A) `app.ingest.scenarios.replay()` returns a local dataclass (`as_of`, `accepted`, `errors`, `as_dict()`), not `app.contracts.ReplayResult` (PLAN §3). B's `runtime.replay` now normalises both shapes (and calls `replay(..., recompute=False)` so the runtime does the single recompute + auto-cases), so nothing is blocked; please either return the contract type or propose the contract change · before the integration merge
 
 ---
 
@@ -331,6 +338,8 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ## Decisions
 <!-- Append decisions made during the build that aren't in the docs yet: - <time> · <decision> · <who> -->
+- 2026-12-04 · B: the operator UI is the `frontend-ui` branch's design (Next.js mock) ported into the sanctioned stack: plain CSS classes in `web/css/app.css`, a shared Alpine shell (`web/js/shell.js`: status strip, Acting-as in sessionStorage, toasts, safe pattern → chip words), Command/Ingest/Ops pages and `web/js/map.js`. No client-side fusion; case actions go through `/cases/{id}/transition`. Added `GET /api/v1/system/loadtest` (reads `loadtest/results/results.json`, env `LOADTEST_RESULTS`) for the Ops load-test panel · B
+- 2026-12-04 · B: new `app/runtime.py` bridge (B-owned) between the platform and A's `app.engine` / `app.ingest.seed` / `app.ingest.scenarios`, resolved per call so the API works on any merge state. Startup now runs ARCH §14.3 (init_db → token check → seed_if_empty → recompute); `/queue`, `/health` and the version headers serve `engine.current()`; `/dma/{id}` serves `engine.dma_detail()` from memory; uploads keep the original file name (staged in a private temp dir, no new `ingest_file` keyword needed), run in a worker thread and trigger a recompute; case transitions trigger a recompute; top-3 auto-cases (`ensure_auto_cases`) are opened by the runtime after each normal-mode recompute. Answers A's requests: startup sequence, queue → engine.current(), dma → engine.dma_detail(), upload name/threadpool/recompute · B
 - 2025-12-04 · A-11 started before its listed deps (A-10, B-02) were done: `build_view(conn, as_of)` takes the simulated time as a parameter, so it needs no clock code. Tests load data with ingest_file + store_baseline instead of the A-10 seed. The engine (A-12) will pass `clock.as_of()` once B-02 is in `main` · A (approved by j-amil-l)
 - 2025-12-04 · A-09 measured (generator baseline-1.0, seed 42): GUL-014 night-flow median 18.20 → +18.1% on 12-01; MDP-007 consumption median 507.4 → +9.4% on 12-01 (below MULTI_CAUSE_CONS_PCT 12), night flow +56.2%. Confirms ARCH §6.6 / §6.2 expectations; no config change needed. Baseline anchors on the earliest real row whose flags are exactly [ok] (skips billing days) · A
 - 2025-12-04 · A-08: two new reject codes for ARCH §5.4: `unknown_work_order` (update for a WO that doesn't exist) and `integrity_error` (DB constraint, never expected after validation). Work orders compare intake fields only; a CSV status that differs from the stored one is ignored with a warning (status is managed by updates/cases, ARCH §5.3). Pressure events create a `sensor_feed` row (live, no last_live_at) only if none exists (ARCH §3.3). Storing anything but `dma_master` needs the DMA master loaded, else a clear error and nothing stored. Added the additive `master_db` fixture to tests/conftest.py · A

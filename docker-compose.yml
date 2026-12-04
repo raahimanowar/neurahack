@@ -39,8 +39,9 @@ services:
   loadtest:                        # docker compose --profile test run --rm loadtest
     profiles: ["test"]
     image: neurahack-app:v1
+    env_file: .env                 # ADMIN_TOKEN for the bonus fallback run
     command: ["python", "-m", "loadtest.run", "--base", "http://app:8000",
-              "--levels", "10,20,50", "--duration", "30", "--out", "/out/results.json"]
+              "--levels", "10,20,50", "--duration", "30", "--out", "/out/results.json", "--fallback"]
     volumes:
       - ./loadtest/results:/out
     depends_on:

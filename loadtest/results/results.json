@@ -1,0 +1,81 @@
+{
+  "generated_at": "2026-12-04T07:33:01Z",
+  "base": "http://app:8000",
+  "duration_s": 30.0,
+  "mix": "90% GET /api/v1/queue \u00b7 10% GET /api/v1/dma/{id}",
+  "target_p95_ms": 300.0,
+  "target_error_pct": 1.0,
+  "client": "python 3.12.16 \u00b7 httpx 0.27.2 \u00b7 closed-loop workers",
+  "levels": [
+    {
+      "concurrency": 10,
+      "requests": 28588,
+      "errors": 0,
+      "error_pct": 0.0,
+      "rps": 952.8,
+      "p50_ms": 8.0,
+      "p95_ms": 11.8,
+      "p99_ms": 19.8,
+      "max_ms": 6424.8
+    },
+    {
+      "concurrency": 20,
+      "requests": 19612,
+      "errors": 0,
+      "error_pct": 0.0,
+      "rps": 653.3,
+      "p50_ms": 19.1,
+      "p95_ms": 93.0,
+      "p99_ms": 157.3,
+      "max_ms": 360.8
+    },
+    {
+      "concurrency": 50,
+      "requests": 15838,
+      "errors": 0,
+      "error_pct": 0.0,
+      "rps": 525.0,
+      "p50_ms": 65.6,
+      "p95_ms": 267.7,
+      "p99_ms": 505.6,
+      "max_ms": 1493.1
+    }
+  ],
+  "fallback": {
+    "levels": [
+      {
+        "concurrency": 10,
+        "requests": 28078,
+        "errors": 0,
+        "error_pct": 0.0,
+        "rps": 935.8,
+        "p50_ms": 8.1,
+        "p95_ms": 12.3,
+        "p99_ms": 25.1,
+        "max_ms": 7555.0
+      },
+      {
+        "concurrency": 20,
+        "requests": 20141,
+        "errors": 0,
+        "error_pct": 0.0,
+        "rps": 671.0,
+        "p50_ms": 19.7,
+        "p95_ms": 89.8,
+        "p99_ms": 140.2,
+        "max_ms": 312.7
+      },
+      {
+        "concurrency": 50,
+        "requests": 15129,
+        "errors": 0,
+        "error_pct": 0.0,
+        "rps": 502.9,
+        "p50_ms": 68.4,
+        "p95_ms": 289.6,
+        "p99_ms": 489.4,
+        "max_ms": 1409.0
+      }
+    ]
+  }
+}

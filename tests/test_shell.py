@@ -121,9 +121,11 @@ def test_health_and_metrics_routes(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     from app import clock
+    import app.fixtures as fixtures
     from app.main import app
 
     _isolated_clock(tmp_path, monkeypatch)
+    monkeypatch.setattr(fixtures, "ENGINE_FIXTURE", "fresh")
     client = TestClient(app)
     health = client.get("/health")
     assert health.status_code == 200

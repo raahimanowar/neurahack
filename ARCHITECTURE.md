@@ -435,6 +435,7 @@ system:wo_sync may move any open state → closed (with resolution_code)
 | GET/POST | `/api/v1/cases`, `/api/v1/cases/{id}/transition` | Body `{to, actor, actor_role, note, resolution_code?, assignee?}`; 409 invalid transition, 403 role not allowed (§8.1) |
 | GET | `/api/v1/cases/{id}/audit`, `/api/v1/cases/{id}/audit.csv` | |
 | GET | `/api/v1/system` | Feeds, roles, mode, versions, crew capacity, toggles |
+| GET | `/api/v1/system/loadtest` | Latest `loadtest/results/results.json` for the Ops page (404 until a run exists) |
 | POST | `/api/v1/admin/fail/{target}`, `/api/v1/admin/restore`, `/api/v1/admin/reset` | §7 |
 
 - Every response carries the `X-Policy-Version` and `X-Snapshot-Version` headers.

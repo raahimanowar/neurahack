@@ -26,3 +26,16 @@ DB_PATH = _get("DB_PATH", "/var/lib/neurahack/neurahack.db") or "/var/lib/neurah
 STALE_AFTER_MIN = _get("STALE_AFTER_MIN")
 APP_URL = _get("APP_URL", "http://127.0.0.1:8000") or "http://127.0.0.1:8000"
 ENGINE_FIXTURE = _get("ENGINE_FIXTURE")
+
+
+def admin_token() -> str | None:
+    """The admin token as currently set (read per call; empty means unset)."""
+    return os.getenv("ADMIN_TOKEN") or None
+
+
+def admin_token_state() -> str:
+    """`disabled` (unset), `insecure` (the example value) or `ok` (ARCHITECTURE.md §7)."""
+    token = admin_token()
+    if token is None:
+        return "disabled"
+    return "insecure" if token == "change-me" else "ok"
