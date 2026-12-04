@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   DESIGN.md §2 — exact dark-only colour tokens. No light theme in v1.
+   ========================================================================== */
+:root {
+  --bg:           #0E0F11;  /* app background */
+  --surface:      #16181B;  /* panels, case card */
+  --surface-2:    #1D2024;  /* hover rows, inputs */
+  --border:       #2A2D32;  /* 1px hairlines */
+  --border-strong:#3A3E44;
+
+  --text:         #E8E9EB;
+  --text-2:       #A4A8AE;
+  --text-3:       #6E737A;
+
+  --accent:       #4C8DFF;  /* interaction only */
+  --accent-bg:    #14233D;
+
+  --loss:         #F0745A;  --loss-bg:     #2E1712;
+  --stale:        #F2B24C;  --stale-bg:    #2D2310;
+  --review:       #A78BFA;  --review-bg:   #231C3A;
+  --artifact:     #8B95A3;  --artifact-bg: #1E2228;
+  --resolved:     #4CC38A;  --resolved-bg: #12271D;
+
+  --f-anomaly:    #E8E9EB;
+  --f-hydraulic:  #A4A8AE;
+  --f-reports:    #6E737A;
+  --f-impact:     #4A4E55;
+
+  --radius: 8px;
+  --radius-lg: 12px;
+}
+
+html, body { height: 100%; background: var(--bg); color: var(--text); }
+body { font-family: 'Inter', system-ui, sans-serif; font-size: 13px; overflow: hidden; }
+.mono, code, time { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.bn { font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif; font-size: 14px; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* stale / degraded hatch — DESIGN.md §2 */
+.hatch {
+  background: repeating-linear-gradient(135deg, var(--stale-bg) 0 6px, transparent 6px 10px);
+  color: var(--stale);
+}
+
+/* One-time highlight when a replay changes rows (DESIGN.md §5.2) */
+@keyframes row-pulse {
+  0% { background: var(--accent-bg); }
+  100% { background: transparent; }
+}
+.pulse { animation: row-pulse 700ms ease-out 1; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.toast-in { animation: toast-in 150ms ease-out; }
+
+/* MapLibre overrides: we draw our own compact controls + attribution. */
+.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-bottom-right,
+.maplibregl-ctrl-bottom-left { display: none !important; }
+
+.map-fallback {
+  position: absolute; inset: 0;
+  background-color: var(--bg);
+}
+
+.map-dma-label {
+  border: 0; background: transparent; padding: 0;
+  color: var(--text-2);
+  font-family: 'Inter', sans-serif;
+  font-size: 17px; letter-spacing: .06em;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85);
+}
+.map-dma-label:hover, .map-dma-label.selected { color: var(--text); }
+
+.map-approx {
+  position: relative;
+  width: 48px; height: 48px;
+  display: grid; place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: rgba(29,32,36,.62);
+  color: var(--text-2);
+  font-family: 'Inter', sans-serif;
+  font-size: 10px; padding: 0;
+}
+.map-approx small {
+  position: absolute; bottom: -13px;
+  font-size: 8px; color: var(--text-3); white-space: nowrap;
+}
+.map-approx.ranked { border-color: var(--artifact); }
+.map-approx.selected { border-color: var(--accent); color: var(--text); background: var(--accent-bg); }

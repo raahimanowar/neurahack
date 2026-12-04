@@ -1,0 +1,7 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.env*.local
+# generated copy of ../data/ui_dataset.json (recreated by predev/prebuild)
+data/
