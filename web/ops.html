@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ops · Water Loss &amp; Leak Prioritization</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div x-data="{ mode: 'normal' }">
+    <header class="status-strip">
+      <strong>NEURAHACK · OPS</strong>
+      <a href="/">Command</a>
+      <span class="mono" x-text="'mode: ' + mode"></span>
+      <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
+    </header>
+    <main class="pane">
+      <h2>Health</h2>
+      <div class="cards">
+        <div class="card">API · <span class="placeholder">B-07</span></div>
+        <div class="card">DB · <span class="placeholder">B-07</span></div>
+        <div class="card">Roles 4/4 · <span class="placeholder">B-07</span></div>
+      </div>
+      <h2>Failure toggles</h2>
+      <p>
+        <button>Disable role…</button>
+        <button>Disable intelligence → fallback</button>
+        <button>Simulate DB read-only</button>
+        <button class="primary">Restore all</button>
+        <button>Reset to baseline</button>
+      </p>
+      <h2>Load test</h2>
+      <p class="placeholder mono">p50 / p95 / p99 and error rate appear here (B-16).</p>
+    </main>
+  </div>
+  <script defer src="vendor/alpine.min.js"></script>
+  <script src="js/api.js"></script>
+</body>
+</html>

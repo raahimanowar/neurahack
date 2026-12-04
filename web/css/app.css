@@ -1,0 +1,84 @@
+/* B-03 page shells. Components are filled in by B-12..B-15. */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 13px/1.45 Inter, system-ui, sans-serif;
+}
+.bn { font-family: "Noto Sans Bengali", Inter, sans-serif; font-size: 14px; }
+.mono { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+
+.status-strip {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.status-strip select,
+.status-strip button {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 2px 6px;
+  font: inherit;
+}
+.command {
+  display: grid;
+  grid-template-columns: 380px 1fr 400px;
+  height: calc(100vh - 36px);
+}
+.pane { padding: 12px; overflow: auto; border-right: 1px solid var(--border); }
+.pane:last-child { border-right: 0; }
+.pane h2 { margin: 0 0 12px; font-size: 13px; font-weight: 500; }
+.placeholder { color: var(--text-3); font-size: 12px; }
+
+.row {
+  padding: 8px;
+  margin-bottom: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.chip {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.chip.stale { background: var(--stale-bg); color: var(--stale); }
+.chip.review { background: var(--review-bg); color: var(--review); }
+.chip.loss { background: var(--loss-bg); color: var(--loss); }
+.chip.artifact { background: var(--artifact-bg); color: var(--artifact); }
+
+.factor-bar { display: flex; height: 4px; gap: 2px; margin-top: 6px; }
+.factor-bar i { display: block; height: 100%; background: var(--f-impact); }
+.factor-bar i.anomaly { background: var(--f-anomaly); }
+.factor-bar i.hydraulic { background: var(--f-hydraulic); }
+.factor-bar i.reports { background: var(--f-reports); }
+
+#map { width: 100%; height: calc(100vh - 90px); background: var(--bg); }
+
+.drop-zone {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  text-align: center;
+  color: var(--text-2);
+  margin-bottom: 16px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-3); font-weight: 500; }
+button.primary { background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius); padding: 5px 10px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px; }

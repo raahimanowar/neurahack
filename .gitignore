@@ -1,4 +1,9 @@
 __MACOSX/
 .DS_Store
+.env
+*.db
+loadtest/results/
+**/__pycache__/
 __pycache__/
 *.pyc
+.pytest_cache/

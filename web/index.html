@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Command · Water Loss &amp; Leak Prioritization</title>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div x-data="{ actingAs: 'coordinator' }">
+    <header class="status-strip">
+      <strong>NEURAHACK · COMMAND</strong>
+      <label>Acting as
+        <select x-model="actingAs">
+          <option value="coordinator">Coordinator</option>
+          <option value="crew_lead">Crew lead</option>
+          <option value="nrw_analyst">NRW analyst</option>
+        </select>
+      </label>
+      <span class="mono">as_of 2025-12-01 18:00Z</span>
+      <span>Metrics · live</span>
+      <span>Pressure · degraded (2)</span>
+      <span>Roles 4/4</span>
+      <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
+    </header>
+    <main class="command">
+      <section class="pane" id="queue-pane">
+        <h2>Ranked queue</h2>
+        <p class="placeholder">Queue rows, factor bars and pattern chips are rendered by B-12.</p>
+        <div class="row">
+          <span class="mono">DMA-GUL-014</span>
+          <span class="chip loss">suspected loss</span>
+          <div class="factor-bar">
+            <i class="anomaly" style="width:35%"></i><i class="hydraulic" style="width:25%"></i>
+            <i class="reports" style="width:15%"></i><i style="width:25%"></i>
+          </div>
+        </div>
+      </section>
+      <section class="pane" id="map-pane">
+        <h2>Ward context</h2>
+        <div id="map"></div>
+        <p class="placeholder">Offline MapLibre style is wired by B-14.</p>
+      </section>
+      <section class="pane" id="case-pane">
+        <h2>Priority case</h2>
+        <p class="placeholder">Evidence, caveat, owner, status and case actions are rendered by B-12 / B-12b.</p>
+        <div class="row">
+          <span class="mono">DMA-GUL-014</span>
+          <span class="chip stale">needs verification</span>
+          <div class="bn">পরবর্তী নিরাপদ পদক্ষেপ: শব্দ শনাক্তকারী যন্ত্র দিয়ে যাচাই</div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script defer src="vendor/alpine.min.js"></script>
+  <script defer src="vendor/maplibre-gl.js"></script>
+  <script src="js/api.js"></script>
+</body>
+</html>
