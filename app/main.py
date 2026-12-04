@@ -1,11 +1,12 @@
-"""FastAPI application shell for B-02.
+"""FastAPI application: startup sequence, middleware, routers and static UI.
 
-B-06/B-07 add the real API routes and readiness rules; this task provides the
-process, clock, logging, metrics, state and static-file serving.
+Startup follows ARCHITECTURE.md §14.3. Track A's seed and engine are reached
+through `app.runtime`, so the app boots on any merge state of the two tracks.
 """
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
@@ -15,8 +16,9 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from app import config, metrics  # noqa: F401 - metrics are registered on import
+from app import config, metrics, runtime  # noqa: F401 - metrics are registered on import
 from app.clock import as_of
+from app.db import conn as db
 from app.logging import get_logger
 from app.routes import cases as cases_routes
 from app.routes import dma as dma_routes
@@ -75,8 +77,32 @@ def prometheus_metrics() -> Response:
 
 
 def on_startup() -> None:
-    log.info("application started", extra={"event": "app.started", "as_of": as_of()})
-    if config.ADMIN_TOKEN == "change-me":
+    """ARCHITECTURE.md §14.3: schema → token check → seed → clock → first snapshot.
+
+    A failing seed or engine is logged and the process stays up: `/health`
+    answers 503 until a snapshot exists, which is the honest readiness signal.
+    """
+    conn = db.connect()
+    try:
+        db.init_db(conn)
+        _check_admin_token()
+        if os.getenv("SEED_ON_START", "true").lower() in {"1", "true", "yes"}:
+            try:
+                runtime.seed_if_empty(conn)
+            except Exception as exc:  # seed is all-or-nothing; nothing half-stored
+                log.error(f"seed failed: {type(exc).__name__}", extra={"event": "seed.failed"})
+        log.info("application started", extra={"event": "app.started", "as_of": as_of(conn)})
+        runtime.recompute("startup", conn=conn)
+    finally:
+        conn.close()
+
+
+def _check_admin_token() -> None:
+    token = config.admin_token()
+    if token is None:
+        log.warning("admin endpoints disabled: set ADMIN_TOKEN",
+                    extra={"event": "admin.disabled"})
+    elif token == "change-me":
         log.warning("insecure admin token", extra={"event": "admin.insecure_token"})
 
 

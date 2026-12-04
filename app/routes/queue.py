@@ -5,15 +5,15 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from app import fixtures
+from app import runtime
 from app.contracts import QueueSnapshot
 
 router = APIRouter()
 
 
 def current_snapshot() -> QueueSnapshot | None:
-    """The live snapshot, or a dev fixture; None until A-12's engine lands."""
-    return fixtures.current()
+    """Dev fixture, else the engine's in-memory snapshot, else None (see app.runtime)."""
+    return runtime.snapshot()
 
 
 @router.get("/queue")

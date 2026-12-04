@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import closing
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -13,12 +12,6 @@ from app.db import conn as db
 from app.routes.queue import current_snapshot
 
 router = APIRouter()
-
-
-def _admin_token_state() -> str:
-    if config.ADMIN_TOKEN is None:
-        return "disabled"
-    return "insecure" if config.ADMIN_TOKEN == "change-me" else "ok"
 
 
 def health_payload() -> dict:
@@ -55,7 +48,7 @@ def health_payload() -> dict:
         "snapshot_version": snapshot.snapshot_version if snapshot else None,
         "policy_version": snapshot.policy_version if snapshot else None,
         "model_versions": snapshot.model_versions if snapshot else {},
-        "admin_token": _admin_token_state(),
+        "admin_token": config.admin_token_state(),
         "toggles": state.disabled_targets(),
     }
 

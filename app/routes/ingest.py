@@ -1,39 +1,62 @@
-"""POST /api/v1/ingest/upload and ingest run/reject listings (B-08)."""
+"""POST /api/v1/ingest/upload and ingest run/reject listings (B-08).
+
+Uploads are limited to 5 MB of `.csv`/`.json`, go through the single
+`ingest_file()` entry point (ARCHITECTURE.md §5.1) in a worker thread, and are
+followed by a recompute so the queue reflects the new data (§4 step 2).
+The file is staged under its original base name in a private temp directory, so
+`ingest_run`, reject rows and logs show `invalid_ingest.csv`, not `tmpXXXX.csv`.
+"""
 
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import tempfile
-from contextlib import closing
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
+from app import runtime
 from app.db import conn as db
 from app.ingest import ingest_file
 
 router = APIRouter()
 MAX_UPLOAD = 5 * 1024 * 1024
 SUFFIXES = {".csv", ".json"}
+_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def safe_name(filename: str) -> str:
+    """Base name only, restricted to a portable character set."""
+    base = Path(filename.replace("\\", "/")).name
+    cleaned = _UNSAFE.sub("_", base).strip("._") or "upload"
+    return cleaned[:120]
 
 
 @router.post("/ingest/upload")
 async def upload(file: UploadFile = File(...)) -> dict:
     filename = file.filename or ""
-    if Path(filename).suffix.lower() not in SUFFIXES:
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SUFFIXES:
         raise HTTPException(status_code=415, detail="only .csv and .json files are accepted")
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(status_code=413, detail="upload exceeds 5 MB")
-    suffix = Path(filename).suffix.lower()
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
-        handle.write(data)
-        temp_path = Path(handle.name)
+    name = safe_name(filename)
+    if not name.lower().endswith(suffix):
+        name += suffix
+    staging = Path(tempfile.mkdtemp(prefix="ingest-"))
     try:
-        result = ingest_file(temp_path, "upload")
-        return result.model_dump(mode="json")
+        path = staging / name
+        path.write_bytes(data)
+        result = await run_in_threadpool(ingest_file, path, "upload")
     finally:
-        temp_path.unlink(missing_ok=True)
+        shutil.rmtree(staging, ignore_errors=True)
+    if result.error is None and result.accepted:
+        await run_in_threadpool(runtime.recompute, "ingest")
+    return result.model_dump(mode="json")
 
 
 @router.get("/ingest/runs")
