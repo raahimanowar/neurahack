@@ -6,7 +6,8 @@ Instructions for coding agents working in this repository.
 
 | File | Holds | Wins on |
 |------|-------|---------|
-| `CONTEXT.md` | Brief, rubric (100 pts), scope, guardrails, data pack, scenarios, quirks | **What** to build and why; scoring; safety |
+| `neurahack_2026_problem_statement.md` | The verbatim competition brief (also the PDF) | **The final authority.** If any doc disagrees with it, the brief wins |
+| `CONTEXT.md` | Brief digest, rubric (100 pts), scope, guardrails, data pack, scenarios, quirks, deliverable → artifact map (§13.1) | **What** to build and why; scoring; safety |
 | `ARCHITECTURE.md` | Final v1 stack, data flow, roles, fusion rules F1–F9, data model, API, Docker, tests, build order | **How** the backend, deploy and tests are built |
 | `DESIGN.md` | Dark-only UI tokens, components, pages, scenario → UI mapping | **How** it looks and what the UI must show |
 | `PLAN.md` | Two-person split (A = `j-ami-l`, B = `raahimanowar`), file ownership, interfaces, sync points, git workflow | **Who** does what and how work is merged |
@@ -21,7 +22,7 @@ Before reading code, planning, or making any change:
 3. If a file is missing or doesn't cover the task: **ask the user**. Don't invent requirements.
 4. If a user request conflicts with these files, point out the conflict and ask before proceeding.
 5. If your work changes a decision, assumption or constraint, propose the doc update and get confirmation before editing the doc.
-6. Precedence on conflicts between the docs: `CONTEXT.md` (brief/guardrails) > `ARCHITECTURE.md` > `DESIGN.md` > `PLAN.md` / `TASKS.md`. Flag the conflict to the user.
+6. Precedence on conflicts between the docs: the brief (`neurahack_2026_problem_statement.md`) > `CONTEXT.md` > `ARCHITECTURE.md` > `DESIGN.md` > `PLAN.md` / `TASKS.md`. Flag the conflict to the user.
 7. Changes to `app/contracts.py`, `schema.sql`, PLAN.md §3 signatures or the shared docs follow the **contract change rule** (PLAN.md §5).
 
 ---
@@ -106,6 +107,7 @@ Before reading code, planning, or making any change:
 
 ### Cases (`app/cases/`)
 - Transitions only via the state machine in `states.py`. Every transition writes `case_audit` and logs `case.transition`.
+- Every transition records `actor` + `actor_role` (`coordinator` · `crew_lead` · `nrw_analyst` · `system`); the API enforces the role table in ARCH §8.1.
 - Keep `owner` (role) and `assignee` (crew) separate. The UI shows sent to / owner / next step / status.
 - `resolved`/`closed` require a resolution code from ARCHITECTURE.md §8.1. False-positive closures are documented in `docs/RESPONSIBLE_DESIGN.md`.
 - Every open WO has a case from seed (`CASE-<wo_id>`); WO updates sync through `system:wo_sync` (§8.2).
@@ -144,6 +146,18 @@ Before reading code, planning, or making any change:
 
 ## 6. Testing and verification (definition of done)
 
+### 6.0 Work loop (PLAN.md §6.3–6.4), mandatory
+- **One task at a time.** Build it **with its own tests**, then run the **test round**:
+  - T1 task tests (`make test K=<pattern>`)
+  - T2 full regression (`make test`)
+  - T3 the task's **Check (human)** line on the live app
+  - T4 one negative case
+- Only an all-PASS round may be marked `[r]`. Post the handoff report with the test-round table, then **stop and wait** for the human owner's approval in chat. Never start the next task while one is `[r]`.
+- On approval: rebase, rerun T2, merge, mark `[x] <hash>`. On feedback: back to `[~]`, fix only what was asked, run the full round again.
+- When a feature's last task is approved, run its **feature test round**: E2E check on a fresh stack, cross-feature regression, cross-track smoke, report in `docs/test-rounds/<feature>.md`. Then wait for the owner's sign-off before starting the next feature.
+- Never claim a check passed that you didn't run. Mark it `SKIP (<reason>)` and let the human decide.
+
+### 6.1 Done criteria
 A change is done only when:
 
 1. `docker compose up -d --build` starts and `/health` reports `ready`.
@@ -183,7 +197,10 @@ If you can't run a check, say so explicitly. Never claim it passed.
   - new rule → ARCHITECTURE.md §6
   - new endpoint → §10
   - new data assumption → `docs/DATA_NOTE.md`
-  - new human-review boundary → `docs/RESPONSIBLE_DESIGN.md`
+  - new human-review boundary or role permission → `docs/RESPONSIBLE_DESIGN.md` (and ARCH §8.1)
+  - new measured result → `eval/RESULTS.md` (rerun `python -m eval.run_all`)
+  - new log event or metric → `docs/OBSERVABILITY.md`
+  - every deliverable in CONTEXT.md §13.1 must stay a committed artifact
 - Keep LF line endings (`.gitattributes`); the Makefile is POSIX (use WSL2 on Windows).
 - Branches `a/<task-id>-<slug>` / `b/<task-id>-<slug>`; commit messages `<task-id>: <what>`; stop at every sync point (PLAN.md §4).
 - Commit with clear messages. **Push only when the user asks.** Never commit `.env` or DB files. Load-test results are git-ignored except the final `loadtest/results/results.json`, committed once with `git add -f` (B-16).

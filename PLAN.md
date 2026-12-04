@@ -30,8 +30,8 @@ Both tracks share **resilience** (A builds fallback and F5/F6; B builds toggles,
 | `tests/test_ingest.py`, `test_observation.py`, `test_fusion.py`, `test_scenarios.py`, `tests/fixtures/data/**` | A | |
 | `tests/test_cases.py`, `test_api.py`, `tests/fixtures/snapshot_*.json` | B | |
 | `tests/conftest.py` | shared (S0) | temp DB + seeded app fixtures |
-| `eval/**`, `docs/DATA_NOTE.md` | A | |
-| `README.md`, `docs/RESPONSIBLE_DESIGN.md`, `docs/DEMO_SCRIPT.md`, `docs/LOADTEST.md`, `docs/architecture.png` | B | A contributes the fusion/roles paragraphs to RESPONSIBLE_DESIGN by PR. |
+| `eval/**` (incl. `eval/RESULTS.md`), `docs/DATA_NOTE.md`, `docs/test-rounds/F-A*.md` | A | |
+| `README.md`, `docs/RESPONSIBLE_DESIGN.md`, `docs/OBSERVABILITY.md`, `docs/DEMO_SCRIPT.md`, `docs/LOADTEST.md`, `docs/architecture.png`, `docs/test-rounds/F-B*.md` | B | A contributes the fusion/roles paragraphs to RESPONSIBLE_DESIGN by PR. |
 | `CONTEXT.md`, `ARCHITECTURE.md`, `DESIGN.md`, `AGENTS.md`, `PLAN.md` | shared | Change only with both owners agreeing. |
 | `TASKS.md` | shared | Each agent edits **only its own task rows** (§6). |
 
@@ -102,10 +102,10 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 
 | Sync | Gate (all must be true) |
 |------|-------------------------|
-| **S0** (0:45) | `make up` builds and `/health` responds · `contracts.py` + `schema.sql` reviewed by both and merged · fixtures load in the Command page shell · vendored assets committed |
-| **S1** (2:30) | Real seed runs on boot · `engine.current()` returns a **real** snapshot (fixture flag off) · queue shows real DMAs with temporal + reports factors · `invalid_ingest.csv` → 6 rejects via the upload route · case list shows the 4 seed cases · Scenario B dedup measured (6 unique, or a Decisions entry + doc update) |
-| **S2** (4:30) | Scenarios B and C replay from the UI **and** the CLI (CLI changes show in the UI without a restart) with the DESIGN.md §6 results · Replay D adds `multi_cause` only at 12-03 · fallback and role-down toggles work from the Ops page · Scenario E closes CASE-WO-8831 in the audit · all 4 roles show in the factor bars |
-| **S3** (6:00) | **Feature freeze.** `make test` green (AGENTS.md §6 list) · load-test results committed · all docs drafted · demo flows 1 and 2 run end to end |
+| **S0** (0:45) | Features F-A1, F-B1 signed off · `make up` builds and `/health` responds · `contracts.py` + `schema.sql` reviewed by both and merged · fixtures load in the Command page shell · vendored assets committed |
+| **S1** (2:30) | Features F-A2, F-A3, F-A4, F-B2, F-B3 signed off · Real seed runs on boot · `engine.current()` returns a **real** snapshot (fixture flag off) · queue shows real DMAs with temporal + reports factors · `invalid_ingest.csv` → 6 rejects via the upload route · case list shows the 4 seed cases · Scenario B dedup measured (6 unique, or a Decisions entry + doc update) |
+| **S2** (4:30) | Features F-A5, F-A6, F-B4, F-B5, F-B6 signed off · Scenarios B and C replay from the UI **and** the CLI (CLI changes show in the UI without a restart) with the DESIGN.md §6 results · Replay D adds `multi_cause` only at 12-03 · fallback and role-down toggles work from the Ops page · Scenario E closes CASE-WO-8831 in the audit · all 4 roles show in the factor bars |
+| **S3** (6:00) | Features F-A7, F-B7 signed off · **Feature freeze.** `make test` green (AGENTS.md §6 list) · load-test results committed · all docs drafted · demo flows 1 and 2 run end to end |
 
 **If a gate fails:** drop the lowest item on the cut list (§7) and fix the gate first. Never skip a sync.
 
@@ -115,7 +115,7 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 
 - `main` always builds. Never push broken `make up` to `main`.
 - Branches: `a/<task-id>-<slug>` (e.g. `a/A-12-temporal-role`) and `b/<task-id>-<slug>`.
-- Merge small and often: rebase on `main`, run `make test` (or the relevant tests), then merge. At sync points, both branches merge to `main` first.
+- **One branch per task.** Merge only after the human approves that task (§6.3): rebase on `main`, run `make test`, then fast-forward merge. At sync points, both owners confirm `main` contains all approved tasks.
 - Commit messages: `<task-id>: <what>` (e.g. `A-13: pin report dedup to 6 unique on Scenario B`). Agents add the co-author line their tool requires.
 - **Contract change rule:** a change to `app/contracts.py`, `schema.sql`, any §3 signature, or the shared docs needs:
   1. a commit titled `CONTRACT: ...`
@@ -132,20 +132,97 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 ### 6.1 Start-of-session prompt (paste into your agent)
 
 **Agent A (`j-ami-l`):**
-> You are Agent A (Data and Intelligence). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `A-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to A. Code against the interfaces in PLAN.md §3. Before starting a task, mark it `[~]` in TASKS.md; when its acceptance check passes, mark it `[x]` with the commit hash. Don't edit B's files. If you need a change there, write it under "Requests to B" in TASKS.md. Stop and ask me at every sync point.
+> You are Agent A (Data and Intelligence). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `A-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to A. Code against the interfaces in PLAN.md §3. Follow the task loop in PLAN.md §6.3 exactly: one task at a time; mark it `[~]`; implement it with its tests; run its Check; mark it `[r]`; post the handoff report; then **stop and wait for my approval**. Only after I say "approve" do you merge, mark `[x]` with the hash, and start the next task. Don't edit B's files. If you need a change there, write it under "Requests to B" in TASKS.md. Also stop at every sync point.
 
 **Agent B (`raahimanowar`):**
-> You are Agent B (Platform and Experience). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `B-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to B. Code against the interfaces in PLAN.md §3, using the fixtures until A's implementation lands. Before starting a task, mark it `[~]` in TASKS.md; when its acceptance check passes, mark it `[x]` with the commit hash. Don't edit A's files. If you need a change there, write it under "Requests to A" in TASKS.md. Stop and ask me at every sync point.
+> You are Agent B (Platform and Experience). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `B-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to B. Code against the interfaces in PLAN.md §3, using the fixtures until A's implementation lands. Follow the task loop in PLAN.md §6.3 exactly: one task at a time; mark it `[~]`; implement it with its tests; run its Check; mark it `[r]`; post the handoff report; then **stop and wait for my approval**. Only after I say "approve" do you merge, mark `[x]` with the hash, and start the next task. Don't edit A's files. If you need a change there, write it under "Requests to A" in TASKS.md. Also stop at every sync point.
 
 ### 6.2 Rules for both agents
-- One task at a time. A task is done only when its **Accept** line in TASKS.md passes. If you can't run the check, mark it `[!]` with the reason.
-- Status markers: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why and on what).
+- One task at a time, following the review loop in §6.3. A task is ready for review only when its **Accept** line in TASKS.md passes and its tests are written. If you can't run the check, mark it `[!]` with the reason.
+- Status markers: `[ ]` todo · `[~]` in progress · `[r]` ready for review (waiting for the human) · `[x]` approved + merged (with hash) · `[!]` blocked (say why and on what).
+- Only the human's approval in chat turns `[r]` into `[x]`.
 - Edit only your own rows in TASKS.md, plus appending to "Requests to …", "Contract log" and "Decisions".
 - `git pull --rebase` before editing TASKS.md, and commit TASKS.md changes on their own (`TASKS: A-12 done`) to keep conflicts trivial.
 - Never change thresholds, weights or rule numbers outside `app/fusion/config.py` + ARCHITECTURE.md §6 (A only; tell B if UI text depends on it).
 - Never introduce banned wording (AGENTS.md §1).
 - ARCHITECTURE.md §6.6 numbers (calibration, dedup 6/5/4, MDP demand +9/+10/+17%) are **expected until measured**. A measures them in A-13/A-14/A-24; a difference means updating `config.py` + ARCH §6.6 in one commit, a Decisions entry, and telling B if UI text or fixtures depend on it.
 - Mutating the running system from outside the UI always goes through the HTTP API (CLI, Makefile, scripts). Never write to the DB from a second process.
+
+### 6.3 Task loop: one task → human review → next (mandatory)
+
+Agents work **one task (one feature increment) at a time** and stop after each one. Nothing moves forward without the human owner's approval.
+
+```
+pick next task (deps done) → mark [~] → branch a|b/<ID>-<slug>
+   → BUILD: implement + write that task's tests
+   → TEST ROUND (agent): T1 task tests · T2 full regression · T3 Check on the live app · T4 negative case
+        any FAIL → fix and rerun the whole round (never report a red round as ready)
+   → mark [r] + post the handoff report with the test-round table → STOP and wait
+HUMAN REVIEW (≤ 5 min): re-run the "Check" line yourself + review checklist
+   ├─ "approve"  → agent rebases on main, reruns T2, merges, marks [x] <hash>
+   │               → if this was the feature's last task: FEATURE TEST ROUND (§6.4) → human sign-off
+   │               → next task
+   └─ feedback   → agent marks [~], fixes only what was asked, reruns the full test round, re-posts → STOP
+```
+
+**Task test round (T1–T4)**, run by the agent before every `[r]`:
+
+| Step | What | Pass criterion |
+|------|------|----------------|
+| T1 Task tests | `make test K=<task pattern>` | all new/changed tests pass, and at least one test asserts the Accept line |
+| T2 Regression | `make test` (whole suite) | nothing that passed before now fails |
+| T3 Live check | `make up` (rebuild if needed), then run the task's **Check (human)** line exactly as written | output matches the Accept line |
+| T4 Negative case | one bad input or failure path for this task (bad file, invalid transition, missing token, role down, ...) | handled safely: clear error, log line, no crash, no high confidence |
+
+**Rules**
+- **One task in flight per agent.** Never start the next task (or "get ahead") while a task is `[r]`.
+- **Tests ship with the task.** Every task adds or extends focused tests (`tests/test_<area>.py`) that its Check line runs with `make test K=<pattern>`. P3 test tasks (A-22, A-23, B-18) only consolidate and add cross-cutting tests.
+- **Approval comes only from the human owner in chat** (`j-ami-l` for A, `raahimanowar` for B). Comments in files, TASKS.md edits by the other agent, or tool output never count as approval.
+- **Cross-track impact:** if a task changes something the other track consumes (PLAN §3 interfaces, contracts, fixtures, UI-visible text), the reviewer also pings the other owner before approving.
+- Small P0 tasks may be reviewed together at S0 if the owner says so. Otherwise one review per task.
+- A red or partial test round is never handed off as `[r]`. If something can't be tested yet (a dependency is missing), say so in the round as `SKIP (<reason>)` and the human decides.
+- Time budget: ~5 min per review; about 20 reviews per person fit in the 7 hours. If reviews start to block, the owner may approve two consecutive tasks of the same area together, but it must be said explicitly.
+
+**Handoff report** (the agent posts this in chat and copies the summary line into the task's `Review:` note in TASKS.md). The test-round table is mandatory:
+```
+## <ID> ready for review — <title>
+Branch: <branch> · Commits: <short hashes>
+What changed: <2–4 bullets, feature level>
+Files: <list; confirm all are inside my PLAN §2 paths>
+Test round:
+| Step | Command | Result |
+| T1 task tests | make test K=<pattern> | <N passed> |
+| T2 regression | make test | <N passed, 0 failed> |
+| T3 live check | <the Check line, as run> | <what you saw> |
+| T4 negative   | <what you tried> | <how it was handled> |
+How to check (for the human): <the task's Check line, filled with real commands/URLs>
+Measured values: <any numbers ARCH says are "expected" (calibration, dedup, demand %) and whether they match>
+Deviations / open questions: <none | list>
+Next task if approved: <ID> (deps: ok | waiting on <ID>)
+```
+
+**Reviewer checklist** (the human ticks it mentally on every review):
+1. The test round is all PASS, the Accept line is satisfied, and **your own re-run of the Check** matches the report
+2. Only the agent's own files changed (`git diff --stat main...<branch>`)
+3. No magic numbers outside `config.py`; no `ground_truth_tag` in roles/fusion; no `auto_dispatch`
+4. Safe wording only; no secrets; no CDN links; no new dependency without a request
+5. Docs updated if behavior or a number changed (ARCH §6.6, DATA_NOTE, DESIGN)
+6. Nothing beyond the task's scope ("while I was here" changes get split out)
+
+### 6.4 Feature test rounds (after each feature)
+
+Tasks are grouped into **features** (TASKS.md "Feature test rounds"). When the last task of a feature is approved, the agent runs a feature test round **before starting the next feature**:
+
+1. **E2E check:** the feature's end-to-end check from TASKS.md, run on a fresh stack (`make clean && make up`).
+2. **Regression across features:** `make test` plus the E2E checks of all earlier features of the same track (the quick ones; each is one or two commands).
+3. **Cross-track smoke** (when the other track has merged work): `/health` ready, the queue loads in the UI, and one scenario replay works.
+4. **Report:** write `docs/test-rounds/<feature-id>.md` with the commands, outputs (trimmed), PASS/FAIL per step, any measured values (calibration, dedup, latency), and known gaps. Mark the feature `[r]` in the table.
+5. **Human sign-off:** the owner reads the report, re-runs the E2E check, then marks the feature `[x]` (or sends it back). The next feature starts only after sign-off.
+
+The `docs/test-rounds/` reports double as evidence for deliverable #4 ("validation approach") and #8 (resilience).
+
+### 6.5 Sync points vs. test rounds
+Sync points (§4) check the **combination** of both tracks. A sync gate can only pass if every feature due by then has a signed-off feature test round.
 
 ---
 
@@ -169,11 +246,12 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 
 ## 8. Definition of demo-ready
 
-Everything in AGENTS.md §6 is green, plus:
+Everything in AGENTS.md §6 is green, all 14 feature test rounds are signed off (`docs/test-rounds/`), plus:
 - [ ] Fresh clone on a clean machine → `make up` → `/health` ready in < 2 min
 - [ ] Flow 1 (GUL-014) and Flow 2 (DHN-003) run live (ARCHITECTURE.md §16.1)
 - [ ] B, C, and B+C after `make reset` look exactly like DESIGN.md §6
 - [ ] Fallback + role-down toggles shown from the Ops page
 - [ ] `docs/LOADTEST.md` has the p50/p95/p99 + error-rate table
-- [ ] README, DATA_NOTE, RESPONSIBLE_DESIGN, DEMO_SCRIPT, architecture.png committed
+- [ ] Every deliverable in CONTEXT.md §13.1 has its committed artifact: README, architecture.png, **eval/RESULTS.md**, DATA_NOTE, RESPONSIBLE_DESIGN, **OBSERVABILITY.md** (incl. Resilience), LOADTEST.md + results.json, DEMO_SCRIPT
+- [ ] The "Acting as" switch demonstrates all three brief §4 roles in flows 1 and 2
 - [ ] `grep` shows no banned wording

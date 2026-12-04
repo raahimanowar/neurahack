@@ -332,7 +332,7 @@ Dedup sensitivity (expected, from the standalone script; verify in A-14): thresh
 - All items `review_required=true`, `confidence_label="low"`, `mode="fallback"`, `policy_version="fallback-1.0"`.
 
 ### 6.10 Explanations
-Templates in `app/fusion/explain.py`. They are filled **only** from `evidence`, `caveats` and `next_step`; every number in the text comes from a field. No LLM in v1.
+Templates in `app/fusion/explain.py`. They are filled **only** from `evidence`, `caveats` and `next_step`; every number in the text comes from a field. No LLM in v1. Wording follows brief §15: "suspected loss", "needs verification", "unusual pattern"; never "confirmed leak", "theft" or "illegal".
 
 | Field | Rule |
 |-------|------|
@@ -367,6 +367,15 @@ new → assigned → acknowledged → in_progress → resolved → closed
           └────────────┴──────────────┴──→ escalated → assigned
 system:wo_sync may move any open state → closed (with resolution_code)
 ```
+- **Actor roles** (brief §4): `coordinator`, `crew_lead`, `nrw_analyst`, plus `system` (WO sync). Every transition carries `actor` (a synthetic name) + `actor_role`. The API checks the role against this table (403 with a clear message otherwise). It's a demo role switch, not authentication:
+
+  | Role | Allowed actions |
+  |------|-----------------|
+  | `coordinator` | assign, escalate, close (any code), reassign after escalation |
+  | `crew_lead` | acknowledge, start (`in_progress`), resolve (`leak_repaired`, `no_leak_found`, `referred`) |
+  | `nrw_analyst` | resolve / close with `false_positive_reports`, `data_artifact`, `demand_surge`, `no_leak_found` (documents false positives); escalate |
+  | `system` | `system:wo_sync` closure only |
+
 - `owner` (role) and `assignee` (crew) are separate fields. The UI shows the PDF §4 set: **sent to** (assignee), **owner**, **next step**, **status**.
 - Resolution codes (required on `resolved`/`closed`): `leak_repaired`, `no_leak_found`, `false_positive_reports`, `data_artifact`, `demand_surge`, `referred`. `false_positive_*` / `data_artifact` closures are the NRW analyst's "documented false positives" (PDF §4) and are listed in `docs/RESPONSIBLE_DESIGN.md`.
 - Every transition writes `case_audit(id, case_id, ts, actor, actor_role, from_state, to_state, note, resolution_code, snapshot_version)` + logs `case.transition`.
@@ -388,7 +397,7 @@ system:wo_sync may move any open state → closed (with resolution_code)
 | Table | Key columns |
 |-------|-------------|
 | `system_state` | key PK, value (as_of, toggles, seed version) |
-| `dma` | dma_id PK, name, zone, centroid_lat/lon, population, pipe_km, geom_json (nullable) |
+| `dma` | dma_id PK, name, zone, centroid_lat/lon, population, pipe_km, geom_json (nullable; filled from `samples/dma_boundaries.geojson` at seed: GUL-014, MDP-007) |
 | `dma_metric` | dma_id, ts, consumption, night_flow, inflow, flags JSON, source, ingest_id · UNIQUE(dma_id, ts, source) |
 | `dma_status` | dma_id, ts, flags JSON, source · UNIQUE(dma_id, ts, source) |
 | `sensor_feed` | sensor_id PK, dma_id, feed_status, last_live_at, source |
@@ -405,6 +414,7 @@ system:wo_sync may move any open state → closed (with resolution_code)
 | `fusion_event` | snapshot_version, dma_id, rules_fired JSON, inputs JSON |
 
 - Schema: `app/db/schema.sql`, applied on start.
+- Schema extensions beyond `Data_Pack/schemas/*.json` (`source`, `language_raw`/`language_detected`, `dma_source`, `cluster_id`, `needs_review`, `geom_json`, the tables `dma_status`, `sensor_feed`, `metrics_eval`, `system_state`, cases, snapshots) are documented in `docs/DATA_NOTE.md` (brief §12 resp. 2).
 - `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=3000`.
 
 ---
@@ -422,7 +432,7 @@ system:wo_sync may move any open state → closed (with resolution_code)
 | GET | `/api/v1/ingest/runs`, `/api/v1/ingest/runs/{id}/rejects` | |
 | POST | `/api/v1/scenarios/{a..e}/replay` | Idempotent; returns counts + new `as_of` |
 | GET/POST | `/api/v1/clock` | Read / set `as_of` (forward only) |
-| GET/POST | `/api/v1/cases`, `/api/v1/cases/{id}/transition` | Body `{to, actor, note}` |
+| GET/POST | `/api/v1/cases`, `/api/v1/cases/{id}/transition` | Body `{to, actor, actor_role, note, resolution_code?, assignee?}`; 409 invalid transition, 403 role not allowed (§8.1) |
 | GET | `/api/v1/cases/{id}/audit`, `/api/v1/cases/{id}/audit.csv` | |
 | GET | `/api/v1/system` | Feeds, roles, mode, versions, crew capacity, toggles |
 | POST | `/api/v1/admin/fail/{target}`, `/api/v1/admin/restore`, `/api/v1/admin/reset` | §7 |
@@ -464,6 +474,7 @@ Tie-break demo: `make reset && make replay-b && make replay-c` (or C then B; sam
   - `feed_degraded{dma}`
 - **Optional** `make observe`: Prometheus scrapes `app:8000/metrics`; Grafana has one provisioned dashboard.
 - The Ops page shows `/health` + `/api/v1/system` + the last load-test summary even without Grafana.
+- **Committed evidence:** `docs/OBSERVABILITY.md` (deliverables #7 and #8) holds a sample `/health` response, a `/metrics` excerpt, real JSON log lines (`ingest.row_rejected`, `fusion.rule_fired`, `case.transition`, `fallback.activated`, `role.failed`, `admin.toggle`, with PII redaction visible), and a **Resilience** section: for each demoed failure, the trigger command, log excerpt and UI screenshot. Grafana screenshot if the profile was built.
 
 ---
 
@@ -615,7 +626,7 @@ pytest==8.*
 | `make reset` | `docker compose exec app python -m app.cli reset` |
 | `make replay-a` … `make replay-e` | `docker compose exec app python -m app.cli replay <x>` |
 | `make invalid` | `docker compose exec app python -m app.cli ingest /data_pack/samples/invalid_ingest.csv` (the CLI uploads the file to `POST /api/v1/ingest/upload`) |
-| `make test` | `docker compose exec app pytest -q` |
+| `make test` / `make test K=<pattern>` | `docker compose exec app pytest -q` / `... pytest -q -k "<pattern>"` (used by the per-task test rounds, PLAN.md §6.3) |
 | `make loadtest` | `docker compose --profile test run --rm loadtest` |
 | `make observe` | `docker compose --profile observe up -d` |
 | `make down` / `make clean` | Stop / stop and delete the volume |
@@ -668,10 +679,10 @@ neurahack/
 │  └─ vendor/{alpine.min.js, maplibre-gl.js, maplibre-gl.css, fonts/, SOURCES.md}
 ├─ scripts/vendor_assets.sh
 ├─ tests/{conftest.py, test_ingest.py, test_observation.py, test_scenarios.py, test_fusion.py, test_cases.py, test_api.py, fixtures/}
-├─ eval/{eval_ground_truth.py, eval_holdout.py, calibration.py}
+├─ eval/{eval_ground_truth.py, eval_holdout.py, calibration.py, run_all.py, RESULTS.md}
 ├─ loadtest/{run.py, results/}
 ├─ ops/{prometheus.yml, grafana/provisioning/...}
-└─ docs/{DATA_NOTE.md, RESPONSIBLE_DESIGN.md, LOADTEST.md, DEMO_SCRIPT.md, architecture.png}
+└─ docs/{DATA_NOTE.md, RESPONSIBLE_DESIGN.md, LOADTEST.md, OBSERVABILITY.md, DEMO_SCRIPT.md, architecture.png, test-rounds/F-*.md}
 ```
 
 ---
@@ -712,9 +723,11 @@ Every scenario test starts from `reset`.
 | F6 / fallback | disable a role → confidence × 0.8 + caveat; disable intel → `mode=fallback`, all review |
 | no auto-dispatch | no `auto_dispatch` key anywhere in the API output |
 
+- **Committed evidence:** `eval/RESULTS.md` is written by `python -m eval.run_all` (A-24). It contains the measured §6.6 table, per-role pattern evidence per DMA (which role fired which pattern, with numbers), dedup sensitivity, ground-truth precision/recall, the holdout outcome, and the config/policy versions used. It is deliverable #4 (brief §13); the README links it.
 - **Offline eval (`eval/`):**
   - patterns vs `ground_truth_tag` (precision/recall)
   - holdout (PDF §12): `holdout_injection.csv` is completed into full metric rows (consumption/inflow copied from the DMA's latest real row, flags `ok`, `source='holdout'`, documented in DATA_NOTE), applied to a **temporary DB copy** → BRD-005 flagged `night_flow_uplift`, UTT-011 not
+- **Test rounds:** every task passes T1–T4 before human review, and every feature has a signed-off round report in `docs/test-rounds/` (PLAN.md §6.3–6.4). These reports are part of the validation evidence (deliverable #4).
 - **CI (stretch):** GitHub Actions: `docker compose build` + `pytest`.
 
 ---

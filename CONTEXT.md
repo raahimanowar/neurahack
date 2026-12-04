@@ -1,6 +1,6 @@
 # CONTEXT.md — NeuraHack 2026 Final: Full Context
 
-> One-stop reference for the team. Source: `NeuraHack_2026___AI_Hackathon_Problem_Statement.pdf` + `Data_Pack/Data_Pack/` (in this repo).
+> One-stop reference for the team. Source: `neurahack_2026_problem_statement.md` (verbatim brief, primary) + `NeuraHack_2026___AI_Hackathon_Problem_Statement.pdf` + `Data_Pack/Data_Pack/` (in this repo). If this file and the brief disagree, the brief wins.
 > Data path in this repo: **`Data_Pack/Data_Pack/`** (note the double folder).
 > Companion docs: [`ARCHITECTURE.md`](ARCHITECTURE.md) (final v1 stack + Docker) · [`DESIGN.md`](DESIGN.md) (dark-only UI).
 
@@ -108,6 +108,8 @@ City utilities lose much of their water as **NRW (non-revenue water)**: leaks, f
 
 **Required:** at least one high-priority case must show **who it was sent to, who owns it, the next step, and its status**. Roles can be simplified in the UI (e.g. a role switcher).
 
+**How we show the roles:** an **"Acting as"** switcher (Coordinator · Crew lead · NRW analyst) in the status strip. Each case action records `actor` + `actor_role` in the audit, and each role sees the actions that fit its need (ARCHITECTURE.md §8.1). Flow 2 ends with the **NRW analyst** documenting a false positive.
+
 ---
 
 ## 5. Scope
@@ -121,7 +123,7 @@ City utilities lose much of their water as **NRW (non-revenue water)**: leaks, f
 
 | Priority | Capability |
 |----------|-----------|
-| **Mandatory** | Ingest **≥2 source types** |
+| **Mandatory** | Ingest **≥2 source types** (the markdown brief writes "> 2"; we ingest **8**: DMA master, metrics, citizen reports, work orders, pressure events, critical sites, crews, landmark gazetteer, plus DMA boundaries and the scenario JSONs, so both readings are met) |
 | **Mandatory** | **≥2 risk pattern types** with evidence (not only threshold coloring) |
 | **Mandatory** | **Ranked queue** with explicit ranking factors |
 | **Mandatory** | Lower confidence or safe fallback when data is **missing, late, or conflicting** |
@@ -131,6 +133,8 @@ City utilities lose much of their water as **NRW (non-revenue water)**: leaks, f
 | **Mandatory** | Reproducible deploy, observability, resilience demo, load-test evidence |
 | Recommended | Map or ward context; citizen-report NLP (BN/EN); Bengali/Banglish alert sample |
 | Optional | Rainfall context, crew scheduling sketch, asset graph |
+
+**Deliberately out of scope for v1** (allowed by the brief; stated in README limitations and DATA_NOTE): rainfall context, crew-scheduling sketch, asset graph, and public weather/OSM data (§12.5). The crew allocator only suggests assignments under capacity; it isn't a scheduler. Extending map geography is optional: the 6 DMAs without polygons are shown as `approx` centroid circles.
 
 ---
 
@@ -186,7 +190,11 @@ Must also:
 - show **alternatives considered**;
 - make clear **what humans still have to decide**.
 
-Illustrative **Bangla alert** (wording may vary). Meaning: *"In the last 6 hours, 7 complaints of low water pressure came from the Beribadh area of Mohammadpur. Night flow in DMA-GUL-014 is 18% above normal. Pressure-sensor data is delayed by 45 minutes, so confidence in this assessment is moderate. The next safe step is to send a field team with an acoustic leak detector to verify whether the pipe is leaking."*
+Illustrative **Bangla alert** (wording may vary), verbatim from the brief:
+
+> মোহাম্মদপুরের বেড়িবাঁধ এলাকায় গত ৬ ঘণ্টায় পানির চাপ কম থাকার ৭টি অভিযোগ এসেছে। DMA-GUL-014 এলাকায় রাতে পানির প্রবাহ স্বাভাবিকের চেয়ে ১৮% বেশি। পানির চাপ মাপার সেন্সর থেকে তথ্য আসতে ৪৫ মিনিট দেরি হচ্ছে। তাই এই মূল্যায়নের ওপর আস্থা মাঝারি। পরবর্তী নিরাপদ পদক্ষেপ হলো শব্দ শনাক্তকারী যন্ত্র দিয়ে পাইপে লিক আছে কি না যাচাই করতে মাঠে দল পাঠানো।
+
+Our `alert_bn` template follows this structure (place · report count · night-flow uplift · feed caveat · confidence word · safe next step), filled only from evidence fields. Meaning: *"In the last 6 hours, 7 complaints of low water pressure came from the Beribadh area of Mohammadpur. Night flow in DMA-GUL-014 is 18% above normal. Pressure-sensor data is delayed by 45 minutes, so confidence in this assessment is moderate. The next safe step is to send a field team with an acoustic leak detector to verify whether the pipe is leaking."*
 
 Note: the starter data has only a few days of history, so **you must extend your baseline and document it** in the data note.
 
@@ -389,6 +397,22 @@ Plain logs meet the minimum. **CI/CD and Prometheus/Grafana are recommended** (b
 10. Live demonstration ready
 
 **Recommended extras:** automated ingest tests; **model/policy version in API responses**; case audit export (CSV/JSON).
+
+### 13.1 Deliverable → artifact → owner task
+Judges may review artifacts separately, so every deliverable is a committed file or a runnable command.
+
+| # | Deliverable | Committed artifact | Task |
+|---|-------------|--------------------|------|
+| 1 | Working end-to-end application | the repo + `make up` | all; J-01 |
+| 2 | Setup and deployment instructions | `README.md` (prereqs, `make up`, raw/Windows commands, Data_Pack load, health check) | B-19 |
+| 3 | Architecture diagram | `docs/architecture.png` (+ mermaid in ARCHITECTURE.md §2) | B-19 |
+| 4 | Evidence for ≥ 3 roles + validation approach | **`eval/RESULTS.md`** (measured calibration, per-role pattern evidence, dedup sensitivity, ground-truth precision/recall, holdout) + `docs/test-rounds/` | A-24; feature rounds |
+| 5 | Operator UI | `/`, `/ingest.html`, `/ops.html` | B-12, B-12b, B-13, B-14, B-15 |
+| 6 | Data note + responsible-design note | `docs/DATA_NOTE.md`, `docs/RESPONSIBLE_DESIGN.md` | A-25, B-19 |
+| 7 | Observability evidence | **`docs/OBSERVABILITY.md`** (sample `/health`, `/metrics` excerpt, JSON log lines for ingest/fusion/case/fallback events, Grafana screenshot if built) | B-07, B-19 |
+| 8 | Resilience demonstration | **`docs/OBSERVABILITY.md` §Resilience** (per failure: trigger, log excerpt, UI screenshot) + live Ops page + DEMO_SCRIPT | B-15, B-19 |
+| 9 | Load-test method and results | `docs/LOADTEST.md` + `loadtest/results/results.json` | B-16 |
+| 10 | Live demonstration ready | `docs/DEMO_SCRIPT.md` + rehearsal | B-19, J-02 – J-04 |
 
 > Judges can review the load-test report and other artifacts separately, so ship them as files in the repo.
 
