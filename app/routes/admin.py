@@ -34,7 +34,9 @@ def _status(action: str) -> dict:
     snap = runtime.snapshot()
     return {
         "action": action,
-        "toggles": state.disabled_targets(),
+        # The toggles the published snapshot was computed with, so the mode and the
+        # toggles in this response always describe the same generation.
+        "toggles": snap.toggles if snap else state.disabled_targets(),
         "mode": snap.mode if snap else None,
         "snapshot_version": snap.snapshot_version if snap else None,
         "as_of": as_of().isoformat().replace("+00:00", "Z"),

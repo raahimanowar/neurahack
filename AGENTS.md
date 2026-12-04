@@ -169,7 +169,7 @@ A change is done only when:
    - **Scenario C** → GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` set, temporal factor `degraded`, original metric `ts` unchanged
    - **B→C and C→B on the same baseline** (after `reset`) → equal `canonical_snapshot()` hashes, both properties hold
    - Scenario B dedup → DHN-003 exactly 6 unique reports
-   - **Scenario E** → CASE-WO-8831 closed via `system:wo_sync`, owner preserved, GUL-014 rank drops; re-replay adds no audit row
+   - **Scenario E** → CASE-WO-8831 closed via `system:wo_sync`, owner preserved, GUL-014 priority drops ≈ 85 % (0.54 → 0.08); re-replay adds no audit row
    - billing artifact (DHN-003 2025-11-30, Scenario A) never ranked as a leak
    - demo flows 1 and 2 (ARCHITECTURE.md §16.1) run end to end
 3. UI changes are checked in a browser against DESIGN.md §6 (scenario → UI).

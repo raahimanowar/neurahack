@@ -13,6 +13,7 @@ services:
     volumes:
       - ./Data_Pack/Data_Pack:/data_pack:ro
       - app_data:/var/lib/neurahack
+      - ./loadtest/results:/srv/loadtest/results:ro   # the Ops page's load-test panel reads results.json
     restart: unless-stopped
 
   prometheus:                      # optional: docker compose --profile observe up -d

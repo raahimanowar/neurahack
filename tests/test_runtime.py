@@ -47,7 +47,10 @@ def stub_engine(monkeypatch, no_fixture):
 
 
 def test_fresh_database_boots_and_applies_the_schema(no_fixture, tmp_path, monkeypatch):
-    monkeypatch.delitem(sys.modules, "app.engine", raising=False)
+    # "the engine is not merged yet": runtime.optional_module is stubbed to return None.
+    # Do NOT delete sys.modules["app.engine"] — that would re-execute app/engine.py and
+    # leave a *second* module object behind, so later imports would bind a different
+    # engine with its own in-memory snapshot (the first module never gets the recompute).
     monkeypatch.setattr(runtime, "optional_module", lambda name: None)
     with TestClient(app) as client:  # runs the startup sequence
         response = client.get("/health")

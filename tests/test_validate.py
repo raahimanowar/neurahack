@@ -20,9 +20,22 @@ EXPECTED_INVALID = {
 }
 
 
-def test_invalid_ingest_gives_six_coded_rejects(tmp_db, data_dir, caplog):
-    caplog.set_level(logging.WARNING, logger="app.ingest")
-    r = ingest_file(data_dir / "samples/invalid_ingest.csv", "upload", conn=tmp_db)
+class _Collect(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+def test_invalid_ingest_gives_six_coded_rejects(tmp_db, data_dir):
+    sink = _Collect()  # B-02's JSON logger doesn't propagate, so attach a handler directly
+    logging.getLogger("app.ingest").addHandler(sink)
+    try:
+        r = ingest_file(data_dir / "samples/invalid_ingest.csv", "upload", conn=tmp_db)
+    finally:
+        logging.getLogger("app.ingest").removeHandler(sink)
     assert (r.entity, r.accepted, r.rejected, r.error) == ("dma_metrics", 0, 6, None)
     got = {x.row_no: (x.reason, x.field) for x in r.rejects}
     for row, (reason, fld) in EXPECTED_INVALID.items():
@@ -35,8 +48,9 @@ def test_invalid_ingest_gives_six_coded_rejects(tmp_db, data_dir, caplog):
     run = tmp_db.execute("SELECT accepted, rejected FROM ingest_run WHERE id=?", (r.run_id,)).fetchone()
     assert (run["accepted"], run["rejected"]) == (0, 6)
     # one WARN log line per reject
-    warns = [rec for rec in caplog.records if getattr(rec, "event", None) == "ingest.row_rejected"]
-    assert len(warns) == 6 and {w.reason for w in warns} == {v[0] for v in EXPECTED_INVALID.values()}
+    warns = [rec for rec in sink.records if getattr(rec, "event", None) == "ingest.row_rejected"]
+    assert len(warns) == 6 and all(w.levelname == "WARNING" for w in warns)
+    assert all(any(reason in w.getMessage() for w in warns) for reason, _ in EXPECTED_INVALID.values())
 
 
 @pytest.mark.parametrize("rel,source", [

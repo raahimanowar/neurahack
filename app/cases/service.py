@@ -88,6 +88,7 @@ def ensure_auto_cases(conn: Connection, snapshot: QueueSnapshot) -> list[str]:
             (item.dma_id,),
         ).fetchone()
         if open_case:
+            _fill_next_step(conn, item, open_case["case_id"])
             continue
         count = conn.execute(
             "SELECT COUNT(*) FROM cases WHERE case_id LIKE ?",
@@ -102,6 +103,24 @@ def ensure_auto_cases(conn: Connection, snapshot: QueueSnapshot) -> list[str]:
         _audit(conn, case_id, ts, "system", "system", None, "new", "auto-case from top 3")
         created.append(case_id)
     return created
+
+
+def _fill_next_step(conn: Connection, item, case_id: str) -> None:
+    """Copy the engine's recommended next step onto a case that has none.
+
+    A case seeded from a work order starts with ``next_step = NULL``, so the coordinator
+    would see an empty card. The step comes from the fusion policy, so it is copied over —
+    but **only when the case has no step of its own**: a step a human wrote (a transition
+    note) is never overwritten, and a closed case is never touched.
+    """
+    step = item.next_step
+    if not step or step.startswith("No unusual pattern"):
+        return
+    conn.execute(
+        "UPDATE cases SET next_step = ? WHERE case_id = ? AND next_step IS NULL "
+        "AND state NOT IN ('resolved', 'closed')",
+        (step, case_id),
+    )
 
 
 def case_summary(conn: Connection, dma_id: str) -> CaseSummary | None:

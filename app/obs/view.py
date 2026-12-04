@@ -119,11 +119,19 @@ def _effective(row_flags: tuple[str, ...], status_flags: list[str]) -> tuple[str
     return tuple(merged)
 
 
-def _metric_series(conn: sqlite3.Connection, dma_id: str, as_of_s: str) -> list[MetricObs]:
-    """All metric rows <= as_of, one per ts (highest-precedence source wins), oldest first."""
-    rows = conn.execute(
-        "SELECT ts, source, metered_consumption_kl, night_flow_kl_h, inflow_kl, flags FROM dma_metric "
-        "WHERE dma_id = ? AND source != 'holdout'", (dma_id,)).fetchall()
+def _metric_series(conn: sqlite3.Connection, dma_id: str, as_of_s: str, *,
+                   include_holdout: bool = False) -> list[MetricObs]:
+    """All metric rows <= as_of, one per ts (highest-precedence source wins), oldest first.
+
+    ``source='holdout'`` rows are excluded by default: they exist only for the offline
+    self-test (ARCH §16.2) and must never influence the production observation model. The
+    offline harness passes ``include_holdout=True`` on its temporary database copy.
+    """
+    sql = ("SELECT ts, source, metered_consumption_kl, night_flow_kl_h, inflow_kl, flags FROM dma_metric "
+           "WHERE dma_id = ?")
+    if not include_holdout:
+        sql += " AND source != 'holdout'"
+    rows = conn.execute(sql, (dma_id,)).fetchall()
     as_of = parse_ts(as_of_s)
     best: dict[str, sqlite3.Row] = {}
     for r in rows:
@@ -141,8 +149,12 @@ def _dicts(cur) -> list[dict[str, Any]]:
 
 
 def build_view(conn: sqlite3.Connection, as_of: datetime, *, report_window_h: int = REPORT_WINDOW_H,
-               baseline_rows: int = BASELINE_ROWS) -> ObservationView:
-    """Build the observation view at simulated time ``as_of`` (timezone-aware)."""
+               baseline_rows: int = BASELINE_ROWS, include_holdout: bool = False) -> ObservationView:
+    """Build the observation view at simulated time ``as_of`` (timezone-aware).
+
+    ``include_holdout`` is for the offline self-test only (ARCH §16.2); production always
+    leaves the holdout rows out.
+    """
     if as_of.tzinfo is None:
         raise ValueError("as_of must be timezone-aware (UTC)")
     as_of_s = iso(as_of)
@@ -150,7 +162,7 @@ def build_view(conn: sqlite3.Connection, as_of: datetime, *, report_window_h: in
     dmas: dict[str, DmaObservation] = {}
     for info in _dicts(conn.execute("SELECT * FROM dma ORDER BY dma_id")):
         dma_id = info["dma_id"]
-        series = _metric_series(conn, dma_id, as_of_s)
+        series = _metric_series(conn, dma_id, as_of_s, include_holdout=include_holdout)
         newest = series[-1] if series else None
         status_flags: list[str] = []
         status_since = None

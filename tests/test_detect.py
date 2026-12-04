@@ -34,8 +34,9 @@ EXPECTED = {
 
 
 def test_detect_covers_every_pack_file(data_dir):
-    on_disk = {str(p.relative_to(data_dir)) for p in data_dir.rglob("*")
-               if p.is_file() and p.suffix in (".csv", ".json", ".geojson") and "schemas" not in p.parts}
+    on_disk = {p.relative_to(data_dir).as_posix() for p in data_dir.rglob("*")
+               if p.is_file() and p.suffix in (".csv", ".json", ".geojson") and "schemas" not in p.parts
+               and not p.name.startswith(".") and "__MACOSX" not in p.parts}  # ignore macOS ._ / zip leftovers
     assert on_disk == set(EXPECTED), f"unexpected/missing files: {on_disk ^ set(EXPECTED)}"
 
 
@@ -102,3 +103,16 @@ def test_ingest_file_records_run_and_reports_honestly(tmp_db, data_dir):
 def test_ingest_file_rejects_unknown_source(tmp_path):
     with pytest.raises(ValueError):
         ingest_file(tmp_path / "x.csv", "random")
+
+
+def test_ingest_file_display_name_for_uploads(tmp_db, data_dir, tmp_path):
+    """Uploads are saved to a temp file; the original name must reach ingest_run, rejects and logs."""
+    import shutil
+
+    tmp = tmp_path / "tmpk3j9x.csv"
+    shutil.copy(data_dir / "samples/invalid_ingest.csv", tmp)
+    r = ingest_file(tmp, "upload", conn=tmp_db, display_name="invalid_ingest.csv")
+    assert r.file == "invalid_ingest.csv" and r.rejected == 6
+    assert tmp_db.execute("SELECT file FROM ingest_run WHERE id=?", (r.run_id,)).fetchone()[0] == "invalid_ingest.csv"
+    r2 = ingest_file(tmp, "upload", conn=tmp_db, display_name="../../etc/evil.csv")  # path parts dropped
+    assert r2.file == "evil.csv"

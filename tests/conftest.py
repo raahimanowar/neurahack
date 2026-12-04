@@ -41,11 +41,31 @@ def data_dir() -> Path:
 
 @pytest.fixture(autouse=True)
 def _isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point every test at its own DB file and the default simulated clock."""
+    """Point every test at its own DB file and the default simulated clock.
+
+    The engine keeps the published snapshot **in memory** (AGENTS.md §3: the snapshot lives
+    in the server process), so it must be cleared between tests too — otherwise a snapshot
+    published by one test is served by the next one (e.g. /api/v1/queue would answer 200
+    where the test expects the 503 "no snapshot yet" of a fresh server).
+    """
     monkeypatch.setenv("DB_PATH", str(tmp_path / "neurahack.db"))
     monkeypatch.setenv("AS_OF", DEFAULT_AS_OF)
     monkeypatch.setenv("SEED_ON_START", "false")  # tests seed explicitly via seeded_db
     monkeypatch.setenv("DATA_PACK_DIR", str(_data_dir()))
+    # B-02's clock reads DB_PATH on every call (bb62550), so the env above isolates it too.
+    try:
+        from app.engine import reset_memory
+    except ImportError:  # pragma: no cover - the engine may not be merged yet
+        pass
+    else:
+        reset_memory()
+    yield
+    try:
+        from app.engine import reset_memory
+    except ImportError:  # pragma: no cover
+        pass
+    else:
+        reset_memory()
 
 
 @pytest.fixture()

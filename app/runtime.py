@@ -179,9 +179,9 @@ def _replay_payload(result, before, after) -> dict:
     per_file = [f for f in files if isinstance(f, dict)]
 
     def total(key: str) -> int:
-        if key in raw and isinstance(raw[key], int):
-            return raw[key]
-        return sum(int(f.get(key) or 0) for f in per_file)
+        if per_file:  # per-file counts are the source; the top-level field may be left at 0
+            return sum(int(f.get(key) or 0) for f in per_file)
+        return int(raw.get(key) or 0)
 
     accepted, unchanged, rejected = total("accepted"), total("unchanged"), total("rejected")
     warnings = list(raw.get("warnings") or [w for f in per_file for w in f.get("warnings") or []])

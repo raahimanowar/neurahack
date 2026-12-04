@@ -29,19 +29,19 @@
     </nav>
   </header>
 
-  <div class="banner hatch" x-show="fallback">Fallback ranking · manual review. Intelligence is disabled; the queue is ranked without the roles.</div>
+  <div class="banner hatch" x-show="isIntelDown">Fallback ranking · manual review. Intelligence is disabled; the queue is ranked without the roles.</div>
 
   <main class="page">
     <h1>Operations</h1>
     <p class="lead">Health, failure drills and performance. Failure toggles only change this running server's memory; restore or reset at any time.</p>
 
-    <div class="grid4">
+    <div class="grid5">
       <div class="panel svc" :class="health && health.status === 'ready' ? '' : 'down'">
         <span class="dot"></span><div><div class="nm">API</div><div class="mt mono" x-text="health ? 'snapshot v' + health.snapshot_version : 'no response'"></div></div>
         <span class="st" x-text="health ? health.status : 'down'"></span>
       </div>
       <div class="panel svc" :class="health && health.db === 'ok' ? '' : 'down'">
-        <span class="dot"></span><div><div class="nm">Database</div><div class="mt" x-text="health && health.seeded ? 'seeded · SQLite WAL' : 'not seeded'"></div></div>
+        <span class="dot"></span><div><div class="nm">DB</div><div class="mt" x-text="health && health.seeded ? 'seeded · SQLite WAL' : 'not seeded'"></div></div>
         <span class="st" x-text="isOff('db_readonly') ? 'read-only' : (health ? health.db : '—')"></span>
       </div>
       <div class="panel svc" :class="lastRun && (lastRun.error || lastRun.rejected) ? 'down' : ''">
@@ -52,68 +52,93 @@
         <span class="dot"></span><div><div class="nm">Queue mode</div><div class="mt mono" x-text="policy"></div></div>
         <span class="st" x-text="snapshot ? snapshot.mode : '—'"></span>
       </div>
+      <div class="panel svc" :class="crewsOnShift ? '' : 'down'">
+        <span class="dot"></span><div><div class="nm">Crews</div><div class="mt" x-text="crewsOnShift + ' on shift'"></div></div>
+        <span class="st" x-text="system ? system.crews.length + ' total' : '—'"></span>
+      </div>
+      <div class="panel svc" :class="adminEnabled ? '' : 'down'">
+        <span class="dot"></span><div><div class="nm">Admin</div><div class="mt" x-text="adminEnabled ? 'token required' : 'disabled: no ADMIN_TOKEN'"></div></div>
+        <span class="st" x-text="adminState"></span>
+      </div>
       <template x-for="role in roles" :key="role">
-        <div class="panel svc" :class="snapshot && snapshot.roles[role] !== 'ok' ? 'down' : ''">
+        <div class="panel svc" :class="isDown(role) ? 'down' : ''">
           <span class="dot"></span>
           <div style="min-width:0"><div class="nm" x-text="roleLabel[role]"></div>
             <div class="mt mono" x-text="health && health.model_versions ? health.model_versions[role] : '—'"></div></div>
-          <span class="st" x-text="snapshot ? snapshot.roles[role] : '—'"></span>
+          <span class="st" x-text="snapshot ? (isDown(role) ? 'unavailable' : snapshot.roles[role]) : '—'"></span>
         </div>
       </template>
     </div>
 
     <div class="grid2">
       <section class="panel">
-        <div class="card-head">Failure drills <small x-text="'admin token: ' + adminState"></small></div>
+        <div class="card-head">Failure toggles <small x-text="'admin token: ' + adminState"></small></div>
         <div class="card-pad">
           <template x-if="adminState === 'disabled'">
             <div class="box warn">Admin is disabled on this server: set <span class="mono">ADMIN_TOKEN</span> and restart.</div>
           </template>
-          <template x-if="adminState !== 'disabled' && !token">
+          <template x-if="adminState !== 'disabled' && !tokenSaved">
             <form class="actions" style="border:0;padding:0 0 8px" @submit.prevent="saveToken()">
               <div class="row">
-                <input class="field" type="password" x-model="tokenInput" placeholder="admin token (kept for this tab only)" style="flex:1" autocomplete="off">
+                <input class="field" type="password" x-model="token" placeholder="admin token (kept for this tab only)" style="flex:1" autocomplete="off">
                 <button class="btn primary" type="submit">Use token</button>
               </div>
             </form>
           </template>
-          <div class="kvline" x-show="token" style="margin-bottom:6px">
+          <div class="kvline" x-show="tokenSaved" style="margin-bottom:6px">
             <span>token set for this session</span><a href="#" @click.prevent="forgetToken()">forget</a>
           </div>
           <template x-for="role in roles" :key="role">
             <div class="toggle-row">
               <div><div class="nm" x-text="'Disable ' + roleLabel[role]"></div><div class="ds" x-text="roleText[role] + ' · confidence drops, factor shows n/a'"></div></div>
-              <button class="switch" :class="isOff('role:' + role) ? 'on' : ''" :disabled="!token || busy !== ''"
+              <button class="switch" :class="isOff('role:' + role) ? 'on' : ''" :disabled="!tokenSaved || busy !== ''"
                       :aria-pressed="isOff('role:' + role)" :aria-label="'disable ' + role" @click="toggle('role:' + role, roleLabel[role])"></button>
             </div>
           </template>
           <div class="toggle-row">
             <div><div class="nm">Disable intelligence → fallback ranker</div><div class="ds">rule-based ranking, every item needs review</div></div>
-            <button class="switch" :class="isOff('intel') ? 'on' : ''" :disabled="!token || busy !== ''" :aria-pressed="isOff('intel')" aria-label="disable intelligence" @click="toggle('intel', 'intelligence')"></button>
+            <button class="switch" :class="isOff('intel') ? 'on' : ''" :disabled="!tokenSaved || busy !== ''" :aria-pressed="isOff('intel')" aria-label="disable intelligence" @click="toggle('intel', 'intelligence')"></button>
           </div>
           <div class="toggle-row">
             <div><div class="nm">Simulate DB read-only</div><div class="ds">writes return 503 "read-only, retry later"; reads keep working</div></div>
-            <button class="switch" :class="isOff('db_readonly') ? 'on' : ''" :disabled="!token || busy !== ''" :aria-pressed="isOff('db_readonly')" aria-label="simulate read-only" @click="toggle('db_readonly', 'DB writes')"></button>
+            <button class="switch" :class="isOff('db_readonly') ? 'on' : ''" :disabled="!tokenSaved || busy !== ''" :aria-pressed="isOff('db_readonly')" aria-label="simulate read-only" @click="toggle('db_readonly', 'DB writes')"></button>
+          </div>
+          <div class="kvline" style="margin-top:10px">
+            <span>Active toggles</span>
+            <span class="muted" x-show="!toggles.length">none: all roles enabled</span>
+            <template x-for="target in toggles" :key="target"><span class="chip artifact mono" x-text="target + ' disabled'"></span></template>
           </div>
           <div class="actions" style="border:0;padding:10px 0 0">
             <div class="row">
-              <button class="btn primary block" :disabled="!token || busy !== ''" @click="admin('restore', 'Restored all')">Restore all</button>
-              <button class="btn block" :disabled="!token || busy !== ''" @click="reset()">Reset to baseline</button>
+              <button class="btn primary block" :disabled="!tokenSaved || busy !== ''" @click="restore()">Restore all</button>
+              <button class="btn block" :disabled="!tokenSaved || busy !== ''" @click="reset()">Reset to baseline</button>
             </div>
           </div>
         </div>
       </section>
 
       <section class="panel">
-        <div class="card-head">Feeds &amp; versions <small x-text="'as_of ' + asOf"></small></div>
+        <div class="card-head">Feeds, crews &amp; versions <small x-text="'as_of ' + asOf"></small></div>
         <div class="card-pad">
           <table style="margin-top:0">
-            <thead><tr><th>sensor</th><th>DMA</th><th>status</th><th>last live</th></tr></thead>
+            <thead><tr><th title="sensor_id">sensor</th><th>DMA</th><th>status</th><th title="last_live_at">last live</th></tr></thead>
             <tbody>
               <template x-for="f in (system ? system.feeds : [])" :key="f.sensor_id">
                 <tr :class="f.feed_status !== 'live' ? 'reject' : ''">
                   <td class="mono" x-text="f.sensor_id"></td><td class="mono" x-text="f.dma_id"></td>
                   <td x-text="f.feed_status"></td><td class="mono" x-text="f.last_live_at ? day(f.last_live_at) + ' ' + hhmm(f.last_live_at) + 'Z' : '—'"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <table>
+            <thead><tr><th title="crew_id">crew</th><th>type</th><th title="on_shift unless off_shift">status</th><th>jobs / max</th></tr></thead>
+            <tbody>
+              <template x-for="crew in (system ? system.crews : [])" :key="crew.crew_id">
+                <tr :class="crew.status === 'off_shift' ? 'muted' : ''">
+                  <td class="mono" x-text="crew.crew_id"></td><td x-text="crew.crew_type"></td>
+                  <td x-text="crew.status.replace('_', ' ')"></td>
+                  <td class="mono" x-text="crew.suggested_jobs + '/' + crew.max_jobs_per_shift"></td>
                 </tr>
               </template>
             </tbody>

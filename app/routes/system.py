@@ -59,7 +59,7 @@ def system_status() -> dict:
         roles=snapshot.roles if snapshot else {},
         feeds=feeds,
         crews=crews,
-        toggles=state.disabled_targets(),
+        toggles=snapshot.toggles if snapshot else state.disabled_targets(),
         admin_token=config.admin_token_state(),
     )
     return status.model_dump(mode="json")

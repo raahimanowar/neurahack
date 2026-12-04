@@ -2,8 +2,8 @@
 
 This platform ranks **where a person should look first**. It does not decide what happened,
 who is responsible, or what a crew does. This note lists the boundaries that keep it that way,
-and where each one is enforced in code. A says how the fusion policy keeps confidence honest in
-the [Fusion section](#fusion-and-confidence-a) below.
+and where each one is enforced in code. How the fusion policy keeps confidence honest is in the
+[Fusion section](#fusion-and-confidence) below.
 
 ## 1. What the system never does
 
@@ -62,8 +62,10 @@ False positives are expected: the queue is a list of places to check, not findin
   `demand_surge` (real demand, not loss). These closures stay in the audit trail. They are the
   record of where the system was wrong.
 - **Known patterns that look like loss but are not:**
-  - *Billing artifact* (Scenario A, DHN-003 on 2025-11-30): a billing batch makes apparent loss
-    jump. F1 takes it out of the ranking ("not ranked") and suggests a meter audit.
+  - *Billing artifact* (the sample row for DHN-003 on 2025-11-30, and Scenario A for JTR-002 on
+    2025-12-02): a billing batch inflates metered consumption against a flat inflow, so the
+    apparent loss goes negative. It is never ranked as a loss: F1 marks the newest such
+    observation "not ranked", for review, with a meter audit as the next step.
   - *Report flood* (Scenario B): 10 reports about one Dhanmondi location dedupe to 6 unique.
     Without matching meter or pressure evidence they stay **reports only**, confidence ≤ 0.5,
     ranked below the metric-backed DMAs.
@@ -80,7 +82,31 @@ Allowed: "suspected loss", "needs verification", "unusual pattern", "review requ
 (except to name the rule itself): "confirmed leak", "theft", "illegal", "fraud", "culprit".
 Free text that is not built from evidence is labelled "generic guidance".
 
-## Fusion and confidence (A)
+## Fusion and confidence
 
-*Track A adds the paragraph on how the fusion rules F1–F9 combine the four roles and cap
-confidence (ARCHITECTURE.md §6.4–6.5).*
+Four separate roles look at a DMA: R1 temporal (night flow and loss against a robust baseline),
+R2 hydraulic (pressure events, discounted when demand is up, and open work orders), R3 reports
+(deduplicated citizen reports and clusters) and R4 impact (population and critical sites).
+`app/fusion/policy.py` combines them with numbered rules; every value is in
+`app/fusion/config.py` (`policy-1.1`, ARCHITECTURE.md §6.4–6.5).
+
+- **Priority and confidence are kept apart.** Priority is signal strength × impact
+  (`evidence × (0.6 + 0.4 · impact)`). Confidence uses only the input reliability of the three
+  evidence roles. Impact never raises confidence: a clinic nearby makes a DMA more urgent to
+  check, not more likely to be leaking.
+- **Agreement can raise confidence, a little.** F4 adds 0.15 when two or more evidence roles
+  agree, and confidence never goes above 0.9.
+- **Weak or degraded evidence lowers it, and caps win over boosts** (boosts are applied first):
+  - F3: reports alone are capped at 0.5 and priority × 0.7, so a viral post can't outrank meters.
+  - F5: a stale or estimated feed is capped at 0.5 and an offline sensor at 0.35, with
+    `evidence_frozen_at` set to the last live reading.
+  - F6: a role that is down multiplies confidence by 0.8 and adds a caveat.
+  - F8: below 0.6 means *review required* and a "verify" next step.
+- **Patterns that look like loss but are not are pulled down.** F1 billing artifact: priority
+  × 0.1 and not ranked. F2 demand surge alone: priority × 0.3.
+- **No dispatch.** F9 means there is no automatic dispatch anywhere: the allocator only suggests
+  a crew within its type, shift and job limit, and a person clicks Assign.
+- **Every decision is traceable.** Each fired rule is listed in `fusion_trace`, logged as
+  `fusion.rule_fired` and counted in `fusion_rules_fired_total`. The case card shows the
+  caveats, disagreements and alternatives. The calibration and holdout results are in
+  [eval/RESULTS.md](../eval/RESULTS.md).

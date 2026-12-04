@@ -58,6 +58,49 @@ def test_toggle_triggers_a_recompute(client, monkeypatch):
     assert calls == ["admin:fail:intel"]
 
 
+def test_the_mode_and_the_toggles_always_describe_the_same_generation(client, monkeypatch, seeded_db):
+    """The snapshot is the single source of truth for the state it was computed in.
+
+    The live toggle set changes the moment the toggle is applied, while the published
+    snapshot only changes when the recompute finishes. Reporting the live set next to the
+    snapshot's mode would show "intel disabled" beside "mode: normal" for the duration of
+    the recompute, so both come from the snapshot.
+    """
+    monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
+    headers = {"X-Admin-Token": TOKEN}
+    import app.engine as engine
+    engine.recompute("boot", conn=seeded_db)
+
+    client.post("/api/v1/admin/fail/intel", headers=headers)
+    for path in ("/health", "/api/v1/system"):
+        payload = client.get(path).json()
+        assert payload["mode"] == "fallback", path
+        assert payload["toggles"] == ["intel"], path
+        assert all(status == "unavailable" for status in payload["roles"].values()), path
+
+    client.post("/api/v1/admin/restore", headers=headers)
+    for path in ("/health", "/api/v1/system"):
+        payload = client.get(path).json()
+        assert payload["mode"] == "normal", path
+        assert payload["toggles"] == [], path
+        assert all(status == "ok" for status in payload["roles"].values()), path
+
+
+def test_a_disabled_role_is_reported_consistently(client, monkeypatch, seeded_db):
+    """A role-down toggle shows up in the mode, the roles and the toggles together."""
+    monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
+    headers = {"X-Admin-Token": TOKEN}
+    import app.engine as engine
+    engine.recompute("boot", conn=seeded_db)
+
+    client.post("/api/v1/admin/fail/role:hydraulic", headers=headers)
+    payload = client.get("/api/v1/system").json()
+    assert payload["toggles"] == ["role:hydraulic"]
+    assert payload["roles"]["hydraulic"] == "unavailable"
+    assert payload["roles"]["temporal"] == "ok"
+    assert payload["mode"] == "normal", "one role down is not a fallback"
+
+
 def test_reset_is_503_when_seed_is_not_deployed(client, monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
     monkeypatch.setattr(runtime, "reset", lambda: False)
