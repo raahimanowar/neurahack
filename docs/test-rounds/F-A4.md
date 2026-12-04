@@ -47,6 +47,6 @@ After the replay DHN-003 ranks **#3, below both leaking DMAs** (priority 0.229, 
 3. A second, independent implementation exists on branch `frontend-ui` (see TASKS.md Decisions): team decision pending.
 
 ## Sign-off
-- [ ] Owner re-ran the E2E check and agrees with the results above
+- [x] Owner re-ran the E2E check and agrees with the results above
 
-Signed off: _________________ (name, time)
+Signed off: j-amil-l, 2025-12-04 (F3 cap and route wiring pending: A-17 / Track B)
