@@ -3,18 +3,20 @@
 Domain logic never calls wall-clock time. The value is persisted in the
 `system_state` table so it survives a restart, and it only moves forward except
 on `reset()`.
+
+The DB path is read from the environment on every call, not captured at import.
+All functions accept an optional open connection: when given, they use it and
+never commit (so they can join an ingest transaction). Without one they open
+and close their own connection via `app.db.conn`.
 """
 
 from __future__ import annotations
 
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
+from sqlite3 import Connection
 
-from app.config import AS_OF_RAW, DB_PATH
+from app.db import conn as db
 
-_DB_PATH = Path(DB_PATH)
 _KEY = "as_of"
 _FALLBACK = "2025-12-01T18:00:00Z"
 
@@ -29,49 +31,65 @@ def _parse(value: str) -> datetime:
 
 def default() -> datetime:
     """Return the configured AS_OF default, falling back if it is malformed."""
+    from app.config import AS_OF_RAW
+
     try:
         return _parse(AS_OF_RAW)
     except ValueError:
         return _parse(_FALLBACK)
 
 
-def _connect() -> sqlite3.Connection:
-    _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(_DB_PATH)
+def _read(conn: Connection) -> str | None:
+    row = conn.execute("SELECT value FROM system_state WHERE key = ?", (_KEY,)).fetchone()
+    return row[0] if row else None
+
+
+def _write(conn: Connection, value: str) -> None:
     conn.execute(
-        "CREATE TABLE IF NOT EXISTS system_state "
-        "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        "INSERT INTO system_state(key, value) VALUES(?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (_KEY, value),
     )
-    conn.commit()
-    return conn
 
 
-def as_of() -> datetime:
+def as_of(conn: Connection | None = None) -> datetime:
     """Return the persisted simulated clock, or the configured default."""
-    with closing(_connect()) as conn:
-        row = conn.execute(
-            "SELECT value FROM system_state WHERE key = ?", (_KEY,)
-        ).fetchone()
-    return _parse(row[0]) if row else default()
+    if conn is not None:
+        raw = _read(conn)
+    else:
+        own = db.connect()
+        try:
+            raw = _read(own)
+        finally:
+            own.close()
+    return _parse(raw) if raw else default()
 
 
-def advance_to(ts: datetime) -> bool:
+def advance_to(ts: datetime, conn: Connection | None = None) -> bool:
     """Move the clock forward only; return True when it actually changed."""
     target = _parse(ts.isoformat())
-    current = as_of()
-    if target <= current:
+    if target <= as_of(conn):
         return False
     stored = target.isoformat().replace("+00:00", "Z")
-    with closing(_connect()) as conn, conn:
-        conn.execute(
-            "INSERT INTO system_state(key, value) VALUES(?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (_KEY, stored),
-        )
+    if conn is not None:
+        _write(conn, stored)  # caller owns the transaction; no commit here
+    else:
+        own = db.connect()
+        try:
+            _write(own, stored)
+        finally:
+            own.close()  # autocommit connection: the write is already durable
     return True
 
 
-def reset() -> None:
+def reset(conn: Connection | None = None) -> None:
     """Forget the persisted clock, returning to the configured default."""
-    with closing(_connect()) as conn, conn:
-        conn.execute("DELETE FROM system_state WHERE key = ?", (_KEY,))
+    statement = "DELETE FROM system_state WHERE key = ?"
+    if conn is not None:
+        conn.execute(statement, (_KEY,))
+    else:
+        own = db.connect()
+        try:
+            own.execute(statement, (_KEY,))
+        finally:
+            own.close()

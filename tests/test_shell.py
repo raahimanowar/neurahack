@@ -34,10 +34,22 @@ def test_json_logger_emits_required_fields_and_never_raw_pii(capsys):
     assert "user@example.com" not in line
 
 
-def test_clock_is_forward_only(tmp_path, monkeypatch):
+def _isolated_clock(tmp_path, monkeypatch):
     from app import clock
+    from app.db import conn as db
 
-    monkeypatch.setattr(clock, "_DB_PATH", tmp_path / "clock.db")
+    path = tmp_path / "clock.db"
+    monkeypatch.setenv("DB_PATH", str(path))
+    own = db.connect(path)
+    try:
+        db.init_db(own)
+    finally:
+        own.close()
+    return clock
+
+
+def test_clock_is_forward_only(tmp_path, monkeypatch):
+    clock = _isolated_clock(tmp_path, monkeypatch)
     clock.reset()
     start = clock.as_of()
     assert clock.advance_to(start + timedelta(hours=1)) is True
@@ -47,15 +59,31 @@ def test_clock_is_forward_only(tmp_path, monkeypatch):
 
 
 def test_clock_persists_and_resets(tmp_path, monkeypatch):
-    from app import clock
-
-    monkeypatch.setattr(clock, "_DB_PATH", tmp_path / "clock.db")
+    clock = _isolated_clock(tmp_path, monkeypatch)
     clock.reset()
     target = clock.as_of() + timedelta(days=1)
     assert clock.advance_to(target) is True
     assert clock.as_of() == target
     clock.reset()
     assert clock.as_of() == clock.default()
+
+
+def test_clock_can_join_a_caller_transaction(tmp_path, monkeypatch):
+    """No commit/close by the clock; the ingest caller owns the transaction."""
+    from app.db import conn as db
+
+    clock = _isolated_clock(tmp_path, monkeypatch)
+    own = db.connect(tmp_path / "clock.db")
+    try:
+        own.execute("BEGIN IMMEDIATE")
+        target = clock.as_of(own) + timedelta(hours=2)
+        assert clock.advance_to(target, own) is True
+        assert clock.as_of(own) == target
+        assert own.in_transaction is True
+        own.execute("ROLLBACK")
+        assert clock.as_of(own) == clock.default()
+    finally:
+        own.close()
 
 
 def test_state_toggles():
@@ -95,11 +123,12 @@ def test_health_and_metrics_routes(tmp_path, monkeypatch):
     from app import clock
     from app.main import app
 
-    monkeypatch.setattr(clock, "_DB_PATH", tmp_path / "clock.db")
+    _isolated_clock(tmp_path, monkeypatch)
     client = TestClient(app)
     health = client.get("/health")
     assert health.status_code == 200
     assert health.json()["status"] == "ready"
+    assert health.json()["admin_token"] in ("ok", "insecure", "disabled")
     metrics = client.get("/metrics")
     assert metrics.status_code == 200
     assert "http_request_duration_seconds" in metrics.text
