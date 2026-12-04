@@ -165,7 +165,8 @@ def _registry() -> dict[str, Callable]:
 
 def _observe(snap: QueueSnapshot, ms: float) -> None:
     try:
-        from app.metrics import queue_mode, recompute_duration_seconds, role_status
+        from app.metrics import (dma_confidence, feed_degraded, queue_mode,
+                                 recompute_duration_seconds, role_status)
     except ImportError:  # pragma: no cover
         return
     recompute_duration_seconds.observe(ms / 1000)
@@ -173,6 +174,9 @@ def _observe(snap: QueueSnapshot, ms: float) -> None:
         role_status.labels(role=role).set(0 if status == "unavailable" else 1)
     for mode in ("normal", "fallback"):
         queue_mode.labels(mode=mode).set(1 if snap.mode == mode else 0)
+    for item in (*snap.items, *snap.unranked):
+        dma_confidence.labels(dma=item.dma_id).set(item.confidence)
+        feed_degraded.labels(dma=item.dma_id).set(1 if item.evidence_frozen_at is not None else 0)
 
 
 # ---------------------------------------------------------------- internals

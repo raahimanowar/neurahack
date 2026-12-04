@@ -47,6 +47,12 @@ def _audit(
         + (f" ({resolution_code})" if resolution_code else ""),
         extra={"event": "case.transition", "case_id": case_id, "actor_role": actor_role},
     )
+    if from_state is not None:
+        try:
+            from app.metrics import case_transitions_total
+            case_transitions_total.labels(to=to_state).inc()
+        except ImportError:  # pragma: no cover
+            pass
     return int(cur.lastrowid)
 
 
