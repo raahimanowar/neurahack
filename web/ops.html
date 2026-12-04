@@ -19,9 +19,8 @@
     <span class="pill"><span class="mono" x-text="'as_of ' + asOf"></span></span>
     <span class="pill" :class="degradedFeeds.length ? 'hatch' : ''">Pressure · <b x-text="degradedFeeds.length ? 'degraded (' + degradedFeeds.length + ')' : 'live'"></b></span>
     <span class="pill" :class="rolesUp < 4 ? 'hatch' : ''">Roles <b x-text="rolesUp + '/4'"></b>
-      <span x-show="rolesDown.length" x-text="'· ' + rolesDown.join(', ') + ' down'"></span></span>
-    <span class="pill mono" x-text="'policy ' + policy"></span>
-    <span class="pill hatch" x-show="fallback">fallback</span>
+      <span x-show="rolesDown.length" x-text="fallback ? '· bypassed' : '· ' + rolesDown.join(', ') + ' down'"></span></span>
+    <span class="pill mono shrink" x-text="'policy ' + policy"></span>
     <span class="pill hatch" x-show="offline">server unreachable</span>
     <nav class="tabs">
       <a href="/">Command</a>

@@ -19,14 +19,13 @@
       <input x-model="actorName" @change="saveName()" aria-label="actor name">
     </span>
     <span class="pill" title="simulated clock (as_of), shown in UTC and BDT (UTC+6)"><span class="mono" x-text="'as_of ' + asOf"></span></span>
-    <span class="pill" :class="metricsDegraded ? 'hatch' : ''">Metrics · <b x-text="metricsDegraded ? 'stale (' + metricsDegraded + ')' : 'live'"></b></span>
+    <span class="pill shrink" :class="metricsDegraded ? 'hatch' : ''">Metrics · <b x-text="metricsDegraded ? 'stale (' + metricsDegraded + ')' : 'live'"></b></span>
     <span class="pill" :class="degradedFeeds.length ? 'hatch' : ''">Pressure · <b x-text="degradedFeeds.length ? 'degraded (' + degradedFeeds.length + ')' : 'live'"></b></span>
-    <span class="pill">Reports · <b>live</b></span>
+    <span class="pill shrink">Reports · <b>live</b></span>
     <span class="pill" :class="rolesUp < 4 ? 'hatch' : ''">Roles <b x-text="rolesUp + '/4'"></b>
-      <span x-show="rolesDown.length" x-text="'· ' + rolesDown.join(', ') + ' down'"></span></span>
-    <span class="pill mono" x-text="'policy ' + policy"></span>
-    <span class="pill mono" x-show="crew" x-text="'CREW ' + (crew ? crew.crew_id + ' ' + crew.suggested_jobs + '/' + crew.max_jobs_per_shift : '')"></span>
-    <span class="pill hatch" x-show="fallback">fallback</span>
+      <span x-show="rolesDown.length" x-text="fallback ? '· bypassed' : '· ' + rolesDown.join(', ') + ' down'"></span></span>
+    <span class="pill mono shrink" x-text="'policy ' + policy"></span>
+    <span class="pill mono" x-show="crew" x-text="crew ? crew.crew_id + ' ' + crew.suggested_jobs + '/' + crew.max_jobs_per_shift : ''" title="CREW suggestions this shift (used/max)"></span>
     <span class="pill hatch" x-show="offline">server unreachable · showing last data</span>
     <nav class="tabs">
       <a href="/" class="active">Command</a>

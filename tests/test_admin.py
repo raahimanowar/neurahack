@@ -92,15 +92,40 @@ def test_replay_unknown_and_not_deployed(client, monkeypatch):
 
 
 def test_replay_returns_the_engine_result(client, monkeypatch):
-    from datetime import datetime, timezone
-
-    from app.contracts import ReplayResult
-
-    ts = datetime(2025, 12, 1, 18, tzinfo=timezone.utc)
-    monkeypatch.setattr(runtime, "replay", lambda sid: ReplayResult(
-        scenario=sid, as_of_before=ts, as_of_after=ts, unchanged_only=False))
+    monkeypatch.setattr(runtime, "replay", lambda sid: {"scenario": sid, "unchanged_only": False, "ok": True})
     body = client.post("/api/v1/scenarios/B/replay").json()
     assert body["scenario"] == "b" and body["unchanged_only"] is False
+
+
+def test_replay_payload_accepts_contract_and_dataclass_results():
+    """A's scenarios module returns a dataclass; the contract is a Pydantic model."""
+    from dataclasses import dataclass, field
+    from datetime import datetime, timezone
+
+    from app.contracts import IngestResult, ReplayResult
+
+    t0 = datetime(2025, 12, 1, 18, tzinfo=timezone.utc)
+    t1 = datetime(2025, 12, 3, tzinfo=timezone.utc)
+    contract = ReplayResult(scenario="b", as_of_before=t0, as_of_after=t0, unchanged_only=False, files=[
+        IngestResult(file="b.csv", source="scenario_b", accepted=10, unchanged=0, rejected=0)])
+    body = runtime._replay_payload(contract, t0, t0)
+    assert body["accepted"] == 10 and body["files"] == ["b.csv"] and body["clock_advanced"] is False
+
+    @dataclass
+    class Legacy:
+        scenario: str = "d"
+        accepted: int = 0
+        unchanged: int = 4
+        rejected: int = 0
+        files: list = field(default_factory=lambda: ["d.csv"])
+        errors: list = field(default_factory=list)
+
+        def as_dict(self):
+            return dict(self.__dict__)
+
+    body = runtime._replay_payload(Legacy(), t0, t1)
+    assert body["unchanged_only"] is True and body["as_of_after"] == "2025-12-03T00:00:00Z"
+    assert body["clock_advanced"] is True and body["ok"] is True
 
 
 def test_cli_is_an_http_client(monkeypatch, capsys):

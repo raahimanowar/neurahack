@@ -63,15 +63,13 @@
         this.busy = s.id;
         try {
           var r = await API.post("/scenarios/" + s.id + "/replay");
-          var files = r.files || [];
-          var sum = function (k) { return files.reduce(function (n, f) { return n + (f[k] || 0); }, 0); };
-          var clock = r.as_of_before !== r.as_of_after
+          var clock = r.clock_advanced
             ? "clock → " + this.day(r.as_of_after) + " " + this.hhmm(r.as_of_after) + "Z" : "clock unchanged";
           this.clockNote[s.id] = clock;
-          this.last = files.length ? files[files.length - 1] : null;
-          var msg = "Scenario " + s.id.toUpperCase() + (r.unchanged_only ? " already applied · " + sum("unchanged") + " unchanged" :
-            " applied · " + sum("accepted") + " accepted, " + sum("unchanged") + " unchanged, " + sum("rejected") + " rejected") +
+          var msg = "Scenario " + s.id.toUpperCase() + (r.unchanged_only ? " already applied · " + r.unchanged + " unchanged" :
+            " applied · " + r.accepted + " accepted, " + r.unchanged + " unchanged, " + r.rejected + " rejected") +
             " · " + clock + " · rank updated";
+          if (!r.ok) { this.notify(msg + " · errors: " + r.errors.join("; "), "warn"); return; }
           this.notify(msg, "info", { href: "/", text: "Back to Command →" });
         } catch (error) {
           this.notify("Replay " + s.id.toUpperCase() + " failed: " + error.message, "warn");

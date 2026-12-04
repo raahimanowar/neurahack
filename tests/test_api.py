@@ -45,6 +45,12 @@ def _client(tmp_db, monkeypatch, fixture="fresh"):
     import app.fixtures as fixtures
 
     monkeypatch.setattr(fixtures, "ENGINE_FIXTURE", fixture)
+    if fixture is None:  # no fixture: the runtime would fall back to a snapshot left by other tests
+        from app import runtime
+
+        engine = runtime.optional_module("app.engine")
+        if engine is not None:
+            engine.reset_memory()
     return TestClient(app)
 
 

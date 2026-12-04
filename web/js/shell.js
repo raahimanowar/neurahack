@@ -105,7 +105,7 @@
       /* ── status strip ── */
       get asOf() {
         var iso = (this.system && this.system.as_of) || (this.snapshot && this.snapshot.as_of);
-        return iso ? day(iso) + " " + hhmm(iso) + "Z (" + bdt(iso) + " BDT)" : "—";
+        return iso ? day(iso).slice(5) + " " + hhmm(iso) + "Z · " + bdt(iso) + " BDT" : "—";
       },
       get fallback() { return !!(this.snapshot && this.snapshot.mode === "fallback"); },
       get rolesUp() {

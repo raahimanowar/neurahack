@@ -316,6 +316,7 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ### Requests to A
 <!-- Agent B appends: - [ ] (B→A) what is needed · why · by which sync -->
+- [ ] (B→A) `app.ingest.scenarios.replay()` returns a local dataclass (`as_of`, `accepted`, `errors`, `as_dict()`), not `app.contracts.ReplayResult` (PLAN §3). B's `runtime.replay` now normalises both shapes (and calls `replay(..., recompute=False)` so the runtime does the single recompute + auto-cases), so nothing is blocked; please either return the contract type or propose the contract change · before the integration merge
 
 ---
 

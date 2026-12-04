@@ -128,11 +128,54 @@ def reset() -> bool:
     return True
 
 
-def replay(scenario_id: str):
-    """Apply one scenario (A-21) and recompute; None when replays are not merged yet."""
+def replay(scenario_id: str) -> dict | None:
+    """Apply one scenario (A-21) and recompute; None when replays are not merged yet.
+
+    Returns one stable shape for the route and the UI, whichever result type the
+    scenario module returns (the `ReplayResult` contract or A's dataclass):
+    scenario, as_of_before, as_of_after, clock_advanced, unchanged_only, files,
+    accepted, unchanged, rejected, warnings, errors, ok.
+    """
     scenarios = optional_module(SCENARIOS)
     if scenarios is None:
         return None
-    result = scenarios.replay(scenario_id)
+    from app import clock
+
+    before = clock.as_of()
+    try:
+        result = scenarios.replay(scenario_id, recompute=False)
+    except TypeError:  # older signature without the recompute keyword
+        result = scenarios.replay(scenario_id)
     recompute(f"replay:{scenario_id}")
-    return result
+    return _replay_payload(result, before, clock.as_of())
+
+
+def _replay_payload(result, before, after) -> dict:
+    if hasattr(result, "model_dump"):
+        raw = result.model_dump(mode="json")
+    elif hasattr(result, "as_dict"):
+        raw = result.as_dict()
+    else:
+        raw = dict(result)
+    files = raw.get("files") or []
+    per_file = [f for f in files if isinstance(f, dict)]
+
+    def total(key: str) -> int:
+        if key in raw and isinstance(raw[key], int):
+            return raw[key]
+        return sum(int(f.get(key) or 0) for f in per_file)
+
+    accepted, unchanged, rejected = total("accepted"), total("unchanged"), total("rejected")
+    warnings = list(raw.get("warnings") or [w for f in per_file for w in f.get("warnings") or []])
+    errors = list(raw.get("errors") or [f["error"] for f in per_file if f.get("error")])
+    iso = lambda ts: ts.isoformat().replace("+00:00", "Z")  # noqa: E731
+    return {
+        "scenario": raw.get("scenario"),
+        "as_of_before": iso(before),
+        "as_of_after": iso(after),
+        "clock_advanced": after > before,
+        "unchanged_only": bool(raw.get("unchanged_only", accepted == 0 and rejected == 0 and not errors)),
+        "files": [f.get("file") if isinstance(f, dict) else f for f in files],
+        "accepted": accepted, "unchanged": unchanged, "rejected": rejected,
+        "warnings": warnings, "errors": errors, "ok": not errors,
+    }
