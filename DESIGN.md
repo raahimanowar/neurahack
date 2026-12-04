@@ -94,7 +94,7 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 | Component | Spec |
 |-----------|------|
 | **Status strip** (top, 36px) | `Metrics · live` / `Pressure · degraded (2)` (hatch) / `Reports · live` / `Roles 4/4` / `policy v1.x` / `CREW-N1 0/2`. A failed role shows `Roles 3/4 · hydraulic down` in `--stale`. |
-| **Queue row** (64px) | `01  DMA-GUL-014` (mono), pattern chip at right, then a 4-segment factor bar (anomaly · hydraulic · reports · impact), then a one-line evidence string + stale badge. Selected = 2px `--accent` left rule. |
+| **Queue row** (64px) | `01  DMA-GUL-014` (mono), pattern chip at right, then a 4-segment factor bar (temporal · hydraulic · reports · impact; segment width = role score, **hatched** when that role's input quality is degraded), then a one-line evidence string + stale badge. Selected = 2px `--accent` left rule. |
 | **Unranked list** | Below the queue: artifacts (`Billing artifact · not ranked`) in `--text-3`. Shows "alternatives considered". |
 | **Pattern chip** | 11px, 2×7px padding, `*-bg` background + state text colour. |
 | **Confidence** | `confidence medium ▮▮▯` (word + 3 segments). `High` is **never** rendered when any input is stale. |
@@ -141,7 +141,7 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 ```
 - The file type is **auto-detected from headers/keys**. Show `detected: <entity>`.
 - Rejected rows use `--stale` (data-quality issue), **not** `--loss`.
-- After a replay, show a toast "Scenario B applied · 10 reports → 2 clusters · rank updated" with a link back to Command; changed rows pulse once.
+- After a replay, show a toast "Scenario B applied · 10 reports → 1 incident (6 unique) · rank updated" with a link back to Command; changed rows pulse once.
 - The same events go to backend logs (observability evidence).
 
 ### 5.3 Ops (resilience + observability demo)
@@ -160,8 +160,8 @@ Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 
 | Scenario | Visible result |
 |----------|----------------|
-| **B** report flood | DHN-003 row: `Needs verification · reports only` (review chip), `10 reports → N clusters`, confidence ≤ medium, below metric-backed loss rows |
-| **C** stale pressure | GUL-014 `stale since 14:32` hatch, MDP-007 `offline since 10:05` hatch, confidence capped, caveat "rank frozen 14:32", status strip `Pressure · degraded (2)` |
+| **B** report flood | DHN-003 row: `Needs verification · reports only` (review chip), `10 reports → 1 incident · 6 unique`, confidence ≤ 0.5 (low/medium), below metric-backed loss rows |
+| **C** stale pressure | GUL-014 `stale since 14:32` hatch, MDP-007 `offline since 10:05` hatch, confidence capped (GUL ≤ 0.5, MDP ≤ 0.35), temporal + hydraulic factor segments hatched, caveat "rank frozen 14:32" with tooltip "Assessment uses data up to 14:32Z; ranks still update with new evidence", status strip `Pressure · degraded (2)`. Rows **keep** their queue position. |
 | A billing | JTR-002 in the unranked list: `Billing artifact · not ranked` |
 | D multi-cause | MDP-007 chips: `Suspected loss` + `Demand surge` |
 | E closure | GUL-014 audit entry `open → closed`, row slides down with `↓ n` |

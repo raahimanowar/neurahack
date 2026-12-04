@@ -32,7 +32,7 @@ Before reading code, planning, or making any change:
 
   There is no `auto_dispatch` field anywhere. Crew assignments are **suggestions**; a human clicks Assign.
 - Never call a leak "confirmed" before a human closes the case with a resolution code.
-- **Never show high confidence on stale, late, missing or conflicting data.** Cap confidence, set `review_required`, show timestamps and the "rank frozen at" marker (fusion F3, F5, F6, F8).
+- **Never show high confidence on stale, late, missing or conflicting data.** Cap confidence, set `review_required`, show timestamps and `evidence_frozen_at` (fusion F3, F5, F6, F8). "Rank frozen" is a **caveat, not a held rank**: recompute always runs (ARCHITECTURE.md §3.4).
 - **`ground_truth_tag` is for offline validation only.** It goes only to the `metrics_eval` table and `eval/`. It must never be read by `app/roles/`, `app/fusion/` or ranking code.
 - **`Data_Pack/` is immutable.** Never edit, clean or move files under it. It is mounted read-only at `/data_pack` in Docker. Handle quirks in `app/ingest/normalize.py`.
 - **Original sample rows stay unchanged.** Generated rows have `source='generated'`, scenario rows `source='scenario_<x>'`.
@@ -65,24 +65,34 @@ Before reading code, planning, or making any change:
 ### Clock
 - Never use `datetime.now()` / `time.time()` for domain logic. Use `app.clock.as_of()` (env `AS_OF`, default `2025-12-01T18:00:00Z`).
 - Wall-clock time is only for logs and metrics.
+- The clock only moves forward (except `reset`). Replays advance it to `max(as_of, scenario_as_of)`. Feed freshness is **status-driven**, not age-driven (ARCHITECTURE.md §3.2–3.3).
 - All timestamps are UTC ISO-8601 with `Z`. Display local time (UTC+6) only in the UI and label it.
+
+### Observation model (ARCHITECTURE.md §3.1)
+- **History feeds the baseline only; classification uses the newest observation per DMA** (`ts ≤ as_of`) plus its effective flags (newer `dma_status` overlays).
+- Rows with flags other than `[ok]` never enter the baseline window.
+- All of this lives in `app/obs/view.py`. Roles read the observation view, not raw tables.
 
 ### Ingest
 - Every entry point (upload, replay, CLI, seed) goes through the single `ingest_file()`.
 - Detect the entity → normalize → validate → write accepted rows → write rejects with a reason → log `ingest.completed`.
 - Reject reasons use the codes in ARCHITECTURE.md §4.3. `invalid_ingest.csv` must give **0 accepted, 6 rejected**.
 - Scenario C overlays carry flags only: **never** fabricate metric values, and never overwrite the original metric timestamps.
-- Scenario E merges by `wo_id`, preserves `assignee_role` and writes a `case_audit` row.
+- Scenario E merges by `wo_id`, preserves `assignee_role`, and closes `CASE-WO-8831` via `system:wo_sync` (a case exists from seed).
+- Replays are **additive and idempotent**: re-applying gives `unchanged`, never `duplicate_key` rejects or duplicate audit rows. B and C are order-independent. Follow the upsert policy in ARCHITECTURE.md §5.3.
 
 ### Roles (`app/roles/`)
 - Four roles: `temporal`, `hydraulic`, `reports`, `impact`. Each is its own module returning `RoleOutput` (ARCHITECTURE.md §5). Don't merge them or bypass the contract.
 - Every role must be able to return `status="unavailable"` without crashing the recompute, and must respect the admin toggle.
+- Scores and confidences follow ARCHITECTURE.md §6.3. Stale/estimated flags lower R1 (and R4) quality; sensor status lowers R2; R3 is independent.
 - Bump the role `version` string when its logic changes.
 
 ### Fusion (`app/fusion/`)
-- All cross-role logic lives in `policy.py` as numbered rules F1–F9. Add new rules as F10+ and document them in ARCHITECTURE.md §6.2.
+- **Every threshold, weight and cap lives in `app/fusion/config.py`.** No magic numbers in roles or policy. Any change bumps `policy_version` and must keep the §6.6 calibration tests green.
+- Aggregation (§6.4): priority uses signal strength × impact; confidence uses input reliability. Stale DMAs keep their queue position but get low confidence + review.
+- All cross-role logic lives in `policy.py` as numbered rules F1–F9, applied in the §6.5 order (boosts before caps). Add new rules as F10+ and document them in ARCHITECTURE.md §6.2.
 - Every fired rule is appended to `fusion_trace` and logged as `fusion.rule_fired`.
-- Output must include `confidence`, `confidence_label`, `review_required`, `factors` (per role), `evidence`, `caveats`, `disagreements`, `alternatives`, `next_step`, `fusion_trace`, `policy_version`, `model_versions`.
+- Output must include `confidence`, `confidence_label`, `review_required`, `factors` (per role: score, confidence, status), `evidence_frozen_at` when degraded, `evidence`, `caveats`, `disagreements`, `alternatives`, `next_step`, `fusion_trace`, `policy_version`, `model_versions`.
 - Bump `policy_version` on any change to weights or rules.
 - The crew allocator respects crew type, shift window and `max_jobs_per_shift`. Overflow → "waiting: no crew available".
 - The fallback ranker (`fallback.py`) never depends on any role, and always sets `review_required=true`, `mode="fallback"`.
@@ -94,13 +104,14 @@ Before reading code, planning, or making any change:
 ### API (`app/routes/`)
 - Versioned under `/api/v1/`. Responses include the `X-Policy-Version` and `X-Snapshot-Version` headers.
 - `GET /api/v1/queue` serves the in-memory snapshot. Keep it fast; it's the load-test target.
-- `/api/v1/admin/*` requires `X-Admin-Token` = env `ADMIN_TOKEN`.
+- `/api/v1/admin/*` requires `X-Admin-Token` = env `ADMIN_TOKEN`. If it is unset → 503 "admin disabled" (no default). If it is `change-me` → WARN `admin.insecure_token`. All admin paths use the `/api/v1/admin/...` form only.
+- `GET /api/v1/dma/{id}` is precomputed at recompute and served from memory, like `/queue`.
 - Errors return a clear message (no stack traces, no raw exception strings).
 
 ### Frontend (`web/`)
 - Follow DESIGN.md tokens. **Dark mode only.** Colour is used only for the five states + accent, and never colour alone (hatch / word / meter).
 - The UI never writes to the DB directly; it only calls `/api/v1/*` via `web/js/api.js`.
-- Every queue row shows the 4-role factor bar. Every case card shows pattern, evidence, impact, next step, caveat, owner, status.
+- Every queue row shows the 4-role factor bar; a role segment with confidence quality < 1 is hatched. Every case card shows pattern, evidence, impact, next step, caveat, owner, status.
 
 ---
 
@@ -128,10 +139,12 @@ A change is done only when:
 1. `docker compose up -d --build` starts and `/health` reports `ready`.
 2. `make test` (pytest) passes. It must keep these green:
    - `invalid_ingest.csv` → 6 rejects with the expected reasons
+   - invalid / newest-observation / idempotent-replay tests (ARCHITECTURE.md §16)
+   - fresh ranking → MDP-007 #1, GUL-014 #2, GUL confidence ≥ 0.75
    - **Scenario B** → DHN-003 `review_required`, confidence ≤ 0.5, ranked below GUL-014 and MDP-007
-   - **Scenario C** → GUL-014 / MDP-007 confidence capped, `rank_frozen_at` set, original metric `ts` unchanged
-   - **B then C on the same baseline** (after `reset`) → both hold
-   - **Scenario E** → WO-8831 closed in audit, owner preserved, GUL-014 rank drops
+   - **Scenario C** → GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` set, temporal factor `degraded`, original metric `ts` unchanged
+   - **B→C and C→B on the same baseline** (after `reset`) → identical snapshots, both properties hold
+   - **Scenario E** → CASE-WO-8831 closed via `system:wo_sync`, owner preserved, GUL-014 rank drops; re-replay adds no audit row
    - billing artifact (DHN-003 2025-11-30, Scenario A) never ranked as a leak
 3. UI changes are checked in a browser against DESIGN.md §6 (scenario → UI).
 4. No banned words were introduced (`grep -riE "confirmed leak|theft|illegal|fraud" app web` → only allowed contexts such as the `illegal_connection_review` enum and guardrail docs).
@@ -143,7 +156,7 @@ If you can't run a check, say so explicitly. Never claim it passed.
 ## 7. Priorities and scope
 
 - Spend effort in rubric order: **Intelligence + fusion (25)** → **Operator app + cases (20)** → ingest/scenarios, resilience, deploy/observability (15 each) → docs (10).
-- **Never cut:** fusion F3/F5/F8, invalid-ingest rejects, B and C replays + reset, case audit, load-test numbers, one-command deploy.
+- **Never cut:** newest-observation model, fusion F3/F5/F8, invalid-ingest rejects, B and C replays + reset, case audit, load-test numbers, one-command deploy.
 - **Cut first if behind:** Grafana profile, DB read-only toggle, map, Scenario D polish, IsolationForest.
 - Out of scope for v1: light mode, mobile, basemap tiles, LLMs, Kubernetes, extra services or containers.
 

@@ -37,7 +37,7 @@
 | All roles affect rank | Every ranked item shows each role's contribution in its factor breakdown. Toggling a role off changes the rank (demo it). |
 | Fusion handles conflict | Explicit policy layer with rules such as "reports ↑ while SCADA flat → verification-first, lower hydraulic confidence". Shown live in Scenario B. |
 | confidence / review_required | API + UI field on every case: `confidence` (0–1 or low/med/high) + `review_required: true/false` + reasons |
-| Ranked queue, visible factors | Queue table: rank, DMA, pattern, score, factor bars (anomaly, reports, pressure, WO age/SLA, critical sites, crew fit), confidence, caveats |
+| Ranked queue, visible factors | Queue table: rank, DMA, pattern, priority, per-role factor bars (temporal, hydraulic, reports, impact) with per-role confidence, confidence, caveats, suggested crew |
 | Evidence & explanations | Case card like §8 below: pattern, evidence numbers, impact, next step, caveat. Bangla version too. |
 | assign → act → resolve/escalate + audit | Case state machine + audit log (who, when, from→to, note). Show owner, assignee, next step, status on ≥1 high-priority case. |
 | ≥2 source types | e.g. DMA metrics + citizen reports + work orders + pressure events (we have 8 sources) |
@@ -45,7 +45,7 @@
 | Invalid rows rejected & logged | `invalid_ingest.csv` → 6 rejections with reasons in logs + a visible ingest-errors view/endpoint |
 | B and C replay correctly | CLI/API/file-watcher replay command, rehearsed. See §9. |
 | Extended history labelled | Generated baseline rows with `source=generated` (original rows unchanged) + data note |
-| Per-DMA degraded mode | Stale/offline per DMA (not global): badge, last-live timestamp, rank frozen, confidence capped |
+| Per-DMA degraded mode | Stale/offline per DMA (not global): badge, last-live timestamp, "rank frozen" caveat (`evidence_frozen_at`; ranks still update, see ARCHITECTURE.md §3.4), confidence capped |
 | Fallback ranker | If the model/role service is down → rule-based ranker + `review_required` + banner |
 | Human review, no auto-dispatch | Low confidence → review queue; system only *recommends*, humans assign |
 | Safe wording | "suspected loss", "needs verification", "unusual pattern". Never "theft" or "confirmed leak". |
@@ -161,7 +161,8 @@ Each role must be **clearly identifiable** in the architecture **and** the demo 
 - Reports high, metrics flat → `pattern=report_driven`, **verification-first**, confidence ≤ medium, `review_required=true`.
 - Negative apparent loss + `billing_batch` flag → `pattern=billing_artifact`, suppress leak score, recommend meter audit / DMA review.
 - Consumption + inflow up together, night flow flat → `pattern=demand_surge` (not loss). If night flow also up → **multi-cause** (Scenario D).
-- Feed `stale`/`offline` → cap confidence, freeze rank at last-live time, show caveat with timestamps, `review_required=true`.
+- Feed `stale`/`offline` → cap confidence, show the "rank frozen" caveat with `evidence_frozen_at` = last-live time (ranks still update), `review_required=true`.
+- Exact thresholds, formulas and calibration: ARCHITECTURE.md §6 (`app/fusion/config.py`).
 - Role missing or down → fuse the remaining roles, surface "role X unavailable" and lower confidence.
 - Low confidence → never auto-dispatch; goes to the human review queue.
 
@@ -247,7 +248,7 @@ Demo **at least one** (more is better):
 
 > "Behavior that is clear and demonstrable matters more than exotic infrastructure."
 
-Make failures toggleable for the demo (e.g. env flag or admin endpoint `POST /admin/fail/{role}`).
+Make failures toggleable for the demo (e.g. env flag or admin endpoint `POST /api/v1/admin/fail/{target}`, see ARCHITECTURE.md §7).
 
 ---
 

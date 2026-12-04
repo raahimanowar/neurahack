@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — final v1
 
 Architecture for the NRW / Leak Prioritization Command Platform.
-Requirements: [`CONTEXT.md`](CONTEXT.md). UI: [`DESIGN.md`](DESIGN.md).
+Requirements: [`CONTEXT.md`](CONTEXT.md). UI: [`DESIGN.md`](DESIGN.md). Agent rules: [`AGENTS.md`](AGENTS.md).
 
 **Design goal:** one service, few moving parts, every rubric item demonstrable, failures toggleable live, runs **offline** after build.
 
@@ -11,14 +11,14 @@ Requirements: [`CONTEXT.md`](CONTEXT.md). UI: [`DESIGN.md`](DESIGN.md).
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| Backend | **Python 3.12 + FastAPI + uvicorn (1 worker) + Pydantic** | One language for ingest, roles, fusion and API. Async is enough for the load test. One worker keeps the in-memory snapshot + SQLite writer consistent. |
+| Backend | **Python 3.12 + FastAPI + uvicorn (1 worker) + Pydantic** | One language for ingest, roles, fusion and API. One worker keeps the in-memory snapshot + SQLite writer consistent. |
 | Intelligence | **numpy, pandas, scikit-learn** (IsolationForest, TfidfVectorizer). CUSUM, MAD baseline and fusion rules are hand-written. | CPU-only, no model downloads, easy to explain |
-| Validation | **jsonschema** (reuses the 10 `schemas/*.schema.json`) + stdlib `csv`/`json` | Direct schema reuse = "schema validation" point |
-| Storage | **SQLite** (stdlib `sqlite3`, WAL mode) in a named Docker volume + in-memory last-good snapshot | Zero setup; reset = re-seed; fast reads |
-| Frontend | **Static HTML/CSS/JS + Alpine.js + MapLibre (no basemap tiles)**, all **vendored** in `web/vendor/`, served by FastAPI `StaticFiles` | No npm, no build, no second container, works without internet |
-| Observability | **prometheus-client** `/metrics`, JSON logs to stdout, `/health`; **optional** Prometheus + Grafana via compose profile `observe` | Meets the minimum; recommended tier available if time allows |
-| Load test | **httpx + asyncio** script, 10/20/50 concurrency, p50/p95/p99 + error % | No extra infra; results committed as JSON + MD |
-| Tests | **pytest** | Ingest rejects, scenario B/C/E assertions, fusion rules |
+| Validation | **jsonschema** (reuses the 10 `schemas/*.schema.json`) + stdlib `csv`/`json` | Direct schema reuse |
+| Storage | **SQLite** (stdlib `sqlite3`, WAL) in a named volume + in-memory last-good snapshot | Zero setup; reset = re-seed |
+| Frontend | **Static HTML/CSS/JS + Alpine.js + MapLibre (no tiles, no glyphs)**, vendored in `web/vendor/`, served by FastAPI `StaticFiles` | No npm, no build, works offline |
+| Observability | **prometheus-client** `/metrics`, JSON logs to stdout, `/health`; **optional** Prometheus + Grafana (compose profile `observe`) | Minimum met; recommended tier available |
+| Load test | **httpx + asyncio** script, 10/20/50 concurrency | p50/p95/p99 + error %, no extra infra |
+| Tests | **pytest** | Ingest rejects, scenario assertions, fusion rules |
 | Deploy | **Docker Compose**, `python:3.12-slim`, 1 required service | `docker compose up` on a clean machine |
 
 ---
@@ -33,8 +33,9 @@ flowchart LR
   end
 
   subgraph APP[app container · FastAPI · 1 process]
-    ING[Ingest<br/>detect · normalize · validate<br/>reject + log]
+    ING[Ingest<br/>detect · normalize · validate<br/>reject + log · idempotent]
     GEN[Baseline generator<br/>labelled rows]
+    OBS[Observation view<br/>newest obs + effective flags per DMA]
     subgraph ROLES[Intelligence layer · app/roles]
       R1[R1 Temporal / NRW anomaly]
       R2[R2 Hydraulic stress]
@@ -44,7 +45,7 @@ flowchart LR
     FUS[Fusion policy F1–F9<br/>confidence · review_required<br/>per-DMA degraded mode]
     RANK[Ranker + crew allocator]
     FB[Fallback rule ranker]
-    SNAP[(Last-good snapshot<br/>in memory)]
+    SNAP[(Snapshot in memory<br/>queue + per-DMA detail)]
     CASE[Cases<br/>state machine + audit]
     API[REST API + /health + /metrics]
     WEB[Static web<br/>Command · Ingest · Ops]
@@ -58,8 +59,8 @@ flowchart LR
   UP --> ING
   ING --> DB
   GEN --> DB
-  DB --> ROLES --> FUS --> RANK --> SNAP
-  ROLES -. disabled / error .-> FB --> SNAP
+  DB --> OBS --> ROLES --> FUS --> RANK --> SNAP
+  OBS -. intel disabled .-> FB --> SNAP
   SNAP --> DB
   CASE <--> DB
   SNAP --> API
@@ -69,231 +70,366 @@ flowchart LR
   LT --> API
 ```
 
-The roles are **separate modules with a shared contract** (`app/roles/*.py`). They are named in the diagram, the API (`/api/v1/system`) and the UI factor bars, so "≥3 distinct roles" is visible without separate containers.
+The roles are **separate modules with a shared contract** (`app/roles/*.py`). They are named in the diagram, in `/api/v1/system` and in the UI factor bars.
 
 ---
 
-## 3. Data flow (one recompute cycle)
+## 3. Core semantics (resolve before coding)
 
-1. **Ingest** receives a file (upload / CLI / replay / boot seed):
-   - auto-detect the entity type from headers or keys
-   - normalize the quirks (§4.2)
-   - validate with jsonschema + business rules
-   - write accepted rows; write rejects to `ingest_reject` with a reason
-   - log `ingest.completed`
-2. **Recompute** (debounced, synchronous, under an asyncio lock) runs R1–R4 per DMA at the simulated `as_of` clock. Each role returns a `RoleOutput`. A role that errors or is disabled returns `status: unavailable`.
-3. **Fusion** applies rules F1–F9 → per-DMA `FusedAssessment`.
-4. **Ranker** sorts, then the **crew allocator** suggests assignments (never auto-assigns).
-5. A **QueueSnapshot** (versioned: `snapshot_version`, `policy_version`, `model_versions`, `as_of`, `mode`) is stored in SQLite **and** held in memory. `GET /queue` serves the in-memory JSON.
-6. Case actions write `case` + `case_audit`. A WO closure (Scenario E) triggers a recompute.
+### 3.1 Observation model: history vs. current state
+- **History feeds the baseline only. Classification uses the newest observation per DMA.**
+- **Newest observation** = the `dma_metric` row with the greatest `ts ≤ as_of` for that DMA. On a `ts` tie, source precedence is `scenario_* > upload > sample > generated`.
+- **Effective flags** = that row's `data_quality_flags` ∪ the flags of every `dma_status` row for the DMA with `ts ≥ newest.ts` and `ts ≤ as_of` (Scenario C overlays). Status rows **never** change metric values or their `ts`.
+- **Baseline window** = up to 28 daily rows strictly before the newest observation, **excluding** rows whose flags are not exactly `[ok]` (billing batches, stale and estimated rows never pollute the baseline). Stats: median + MAD of night flow, apparent loss, consumption and inflow.
+- Consequences (tested):
+  - DHN-003: the 11-30 billing row is history. Newest (12-01) is normal → **not flagged**.
+  - Scenario B overlay (12-01T18:00, flat) becomes DHN-003's newest → still flat.
+  - Scenario A: JTR-002 newest = 12-02 billing row → `billing_artifact` **while it is newest**; a later normal row clears it.
+  - Scenario E: GUL-014 newest = 12-02 normalize row → uplift gone → rank drops.
 
-**Intelligence layer disabled or crashing** (admin toggle `intel`, or an exception in all roles) → the **fallback rule ranker** runs on raw metrics. The snapshot gets `mode: "fallback"`, every item `review_required: true`, and the UI shows a banner.
+### 3.2 Simulated clock
+- `as_of` comes from `app.clock`: env `AS_OF` (default `2025-12-01T18:00:00Z`), changeable via `POST /api/v1/clock`. It is persisted in the `system_state` table so it survives restart.
+- **The clock never moves backwards**, except on `reset`.
+- Observations with `ts > as_of` are stored but **not effective** until the clock reaches them. Upload results show a warning "future observation".
+- `as_of` drives: newest-observation selection, WO age, SLA countdown, report windows (6h), pressure-event decay, and crew shift checks.
 
-**Simulated clock:** `AS_OF` env (default `2025-12-01T18:00:00Z`). It can be changed via `POST /api/v1/clock`. Scenario replays advance it when their data is later (D/E/A).
+### 3.3 Feed freshness (status-driven)
+- There is no live telemetry stream in the pack, so **feed status is status-driven**. A sensor's status is the latest status record (`pressure_events.feed_status` at seed, then Scenario C `sensors[]`).
+- A sensor stays `live` until a newer record says `stale` / `offline`.
+- `last_live_at` is shown in caveats. Advancing the clock does **not** make live sensors stale.
+- `STALE_AFTER_MIN` (env, default unset = disabled) is a hook for age-based staleness with real feeds. It stays off for the demo.
+
+### 3.4 "Rank frozen" means an evidence caveat, not a held rank
+- Recompute **always** runs and ranks **always** update with new evidence (Scenario E rank refresh still works).
+- For a degraded DMA, the assessment exposes `evidence_frozen_at = last_live_at` (oldest stale input). The caveat reads: "Pressure feed stale since 14:32Z. Assessment uses data up to 14:32Z."
+- Degraded mode = confidence cap + `review_required` + caveat + `evidence_frozen_at`. The UI shows it as "rank frozen 14:32" in the PDF's wording, with a tooltip explaining the meaning.
+
+### 3.5 Replay semantics: additive, idempotent, order-independent
+- Replays **never delete**. Only `reset` returns to the seeded baseline.
+- Every scenario replay is **idempotent**. Re-applying the same scenario reports `unchanged: n`, inserts nothing, writes no duplicate audit rows, and causes **no rejects**.
+- B and C touch different entities and are **order-independent**: `reset → B → C` and `reset → C → B` give the same snapshot (tested).
+- Each replay advances the clock to `max(as_of, scenario_as_of)`:
+
+| Scenario | `scenario_as_of` | Effect |
+|----------|------------------|--------|
+| A | 2025-12-02T00:00Z | JTR-002 billing row becomes effective |
+| B | 2025-12-01T18:00Z | no clock change at default |
+| C | 2025-12-01T18:00Z | no clock change at default |
+| D | 2025-12-03T00:00Z | MDP-007 multi-cause rows effective |
+| E | 2025-12-02T00:00Z | WO-8831 closure (20:15Z) + normalize row effective |
+
+Because freshness is status-driven (§3.3), advancing the clock for A/D/E does not cap every DMA.
 
 ---
 
-## 4. Ingest
+## 4. Data flow (one recompute cycle)
 
-### 4.1 Entry points (all call the same `ingest_file()`)
-- `POST /api/v1/ingest/upload` (multipart) — UI drop zone
-- `POST /api/v1/scenarios/{a|b|c|d|e}/replay` — reads from `/data_pack/scenarios/...`
-- CLI: `python -m app.cli ingest <path>` · `python -m app.cli replay b` · `python -m app.cli reset`
-- Boot seed: if the DB is empty and `SEED_ON_START=true`, load all `samples/` (except `invalid_ingest.csv` and `holdout_injection.csv`) + generated baseline, then log `seed.completed`
+1. **Ingest** (upload / CLI / replay / seed) → detect → normalize → validate → upsert accepted rows → log rejects → `ingest.completed`.
+2. **Recompute** (debounced, under an asyncio lock) builds the **observation view** (§3.1) at `as_of`, then runs R1–R4. A role that errors or is disabled returns `status: unavailable`.
+3. **Fusion** (§6) → per-DMA `FusedAssessment`.
+4. **Ranker + crew allocator** → ranked list + suggested crews (never auto-assigned).
+5. **Snapshot** (versioned) = queue payload **+ precomputed per-DMA detail** (28d series, role outputs, case summary). Stored in SQLite and held in memory. `GET /queue` and `GET /dma/{id}` both serve from memory.
+6. Case actions write `case` + `case_audit`. WO sync (Scenario E) triggers a recompute.
 
-### 4.2 Normalization (handles every known quirk)
+**Intelligence disabled** (`/api/v1/admin/fail/intel`) or all roles erroring → the **fallback ranker** runs on the observation view: `mode: "fallback"`, every item `review_required: true`, and a UI banner.
+
+---
+
+## 5. Ingest
+
+### 5.1 Entry points (all call `ingest_file(path, source)`)
+- `POST /api/v1/ingest/upload` (multipart, ≤ 5 MB, `.csv`/`.json`) → `source='upload'`
+- `POST /api/v1/scenarios/{a|b|c|d|e}/replay` → `source='scenario_<x>'`
+- CLI: `python -m app.cli ingest <path>` · `replay <x>` · `reset` · `clock <iso>`
+- Boot seed: if the DB is empty and `SEED_ON_START=true`, load all `samples/` (except `invalid_ingest.csv`, `holdout_injection.csv`) → `source='sample'`, plus the generated baseline → `source='generated'`. Then create the seed cases (§8.2) and log `seed.completed`.
+
+### 5.2 Normalization
 | Quirk | Handling |
 |-------|----------|
 | `data_quality_flags` pipe string | split on `\|` → array, validate against the enum |
 | Literal `"null"` / empty strings | → `None` |
-| Wrong `language` label | re-detect: Bangla Unicode block → `bn`; Latin + Banglish lexicon (`pani, nai, kom, chap, e`) → `bn_latn`; else `en`. Keep the original in `language_raw`. |
-| Missing `dma_id_hint` | gazetteer alias match (NFC-normalized, chandrabindu-insensitive, case-folded) → else `dma_id=null, needs_review=true`. Bare "Mirpur" is ambiguous → review. |
-| Missing lat/lon | allowed; `geo_source='landmark'` when mapped via gazetteer |
-| Scenario C flag-only overlay | **no** new metric values. Insert a `dma_status` row (flags, ts = when the flags apply); update `sensor_feed`; the last metric row keeps its original `ts` |
-| Scenario E WO update | merge by `wo_id`, keep `assignee_role`, write a `case_audit` row |
-| `ground_truth_tag` | stored only in the `metrics_eval` side table; **never** read by roles |
+| Wrong `language` label | re-detect: Bangla block → `bn`; Latin + Banglish lexicon → `bn_latn`; else `en`. Original kept in `language_raw`. |
+| Missing `dma_id_hint` | gazetteer alias match (NFC, chandrabindu-insensitive, case-folded) → else `dma_id=null, needs_review=true`. Bare "Mirpur" → review. |
+| Missing lat/lon | allowed; `geo_source='landmark'` when mapped |
+| Scenario C flag-only overlay | insert `dma_status` rows + update `sensor_feed`. **Never** create metric values or change metric `ts`. |
+| Scenario E WO update | merge by `wo_id`, keep `assignee_role`, sync the linked case (§8.2) |
+| `ground_truth_tag` | stored only in `metrics_eval`; never read by roles or fusion |
 
-### 4.3 Reject reasons
-`schema:<field>:<rule>` · `invalid_timestamp` · `unknown_dma` · `unknown_flag` · `not_numeric` · `missing_required:<field>` · `duplicate_key`.
-Each reject → an `ingest_reject` row + a WARN log + `ingest_rows_total{entity,result="rejected",reason}`.
-Expected for `invalid_ingest.csv`: **0 accepted, 6 rejected** (see CONTEXT §12.6).
+### 5.3 Upsert and duplicate policy
+| Situation | Result |
+|-----------|--------|
+| Same natural key, identical values | `unchanged` (counted, not a reject) |
+| Same key, same source, different values (re-replay of a scenario) | `unchanged`. Scenario files are fixed; the first apply wins. |
+| Same key, **different** values within one uploaded file | reject `duplicate_key` |
+| Same key as an existing `sample` row, different values, `source=upload` | reject `conflicting_duplicate` |
 
-### 4.4 Baseline generator (`app/gen/baseline.py`)
-- Deterministic (`seed=42`). **28 days** per DMA ending the day before that DMA's first real row.
-- Anchored on the DMA's earliest real row:
+Natural keys:
+- `dma_metric(dma_id, ts, source)`
+- `dma_status(dma_id, ts, source)`
+- `citizen_report(report_id)`
+- `pressure_event(event_id)`
+- `work_order(wo_id)`
+- `sensor_feed(sensor_id)` (last write wins, newer `last_live_at` only)
+
+### 5.4 Reject reasons
+`schema:<field>:<rule>` · `invalid_timestamp` · `unknown_dma` · `unknown_flag` · `not_numeric` · `missing_required:<field>` · `duplicate_key` · `conflicting_duplicate`.
+Each reject → an `ingest_reject` row + a WARN log + `ingest_rows_total{entity,result="rejected",reason}`. `invalid_ingest.csv` → **0 accepted, 6 rejected**.
+
+### 5.5 Baseline generator (`app/gen/baseline.py`)
+- Deterministic (`seed=42`). 28 days per DMA ending the day before that DMA's first real row.
+- Anchored on the earliest real row:
   - consumption with a weekly cycle ±3% plus noise
   - inflow = consumption + a normal loss band
   - night flow ~ N(real_first, 2%), kept below inflow/24
-- Rows carry `source='generated'` + `generator_version`. Original rows are untouched (`source='sample'`). Scenario rows have `source='scenario_<x>'`.
-- Documented in `docs/DATA_NOTE.md`.
+  - flags `ok`
+- Rows have `source='generated'` + `generator_version`. Documented in `docs/DATA_NOTE.md`.
 
 ---
 
-## 5. Intelligence roles (`app/roles/`)
+## 6. Intelligence: roles, scores, confidence, fusion
 
-Shared contract:
+All numbers live in **`app/fusion/config.py`** (one source of truth, versioned with `policy_version`). The tests assert against these values.
 
+### 6.1 Role contract
 ```python
 class RoleOutput(BaseModel):
     role: Literal["temporal", "hydraulic", "reports", "impact"]
     dma_id: str
     status: Literal["ok", "degraded", "unavailable"]
-    score: float            # 0..1
-    confidence: float       # 0..1, role's own confidence
+    score: float          # s_r, 0..1 (strength of the signal)
+    confidence: float     # c_r = c_base_r × q_r, 0..1 (reliability of the inputs)
     pattern: list[str]
-    evidence: dict          # numbers only, cited by explanations
-    data_as_of: datetime    # newest input actually used
-    version: str            # e.g. "temporal-1.0"
+    evidence: dict        # numbers only
+    data_as_of: datetime  # newest input used
+    version: str
 ```
 
-| Role | Method (CPU) | Patterns / evidence |
-|------|--------------|---------------------|
-| **R1 Temporal / NRW anomaly** | Per-DMA robust baseline (median + MAD, 28d) for night flow and apparent loss. **CUSUM** on night flow for drift onset. **IsolationForest** on `[nf_z, loss_z, cons_z, inflow_z]`. Rule classifier for artifact vs loss. | `night_flow_uplift` (+x% vs 28d), `apparent_loss_widening`, `billing_artifact` (loss < 0 & consumption up & inflow flat, or flag), `demand_surge` (consumption up & inflow up & night flow flat), `multi_cause` |
-| **R2 Hydraulic stress** | Pressure events (severity, kPa, duration, open?) + WO age + SLA hours + **feed freshness** (`as_of − last_live_at`). Documented hand-set weights. | `pressure_stress`. Stale/offline → `status: degraded`, confidence × 0.4. |
-| **R3 Citizen reports** | Normalize (NFC, Banglish lexicon) → **TF-IDF char n-grams (2–4)** → cosine sim + 30-min window → dedup clusters (explicit `duplicate_of` first). Landmark → DMA. Intent keywords. Score is **saturating** in unique clusters + channel diversity + recency. | `report_cluster`; evidence `raw=10, unique=2, channels=3, window=18m, unmapped=0` |
-| **R4 Impact scorer** | Weighted multi-criteria: est. loss kL/d (from R1), population, critical sites in the DMA / within 400 m (haversine), WO SLA hours left. Weights documented; contribution per criterion returned. | `impact_score`; evidence `clinic 0.2 km`, `pop 42k`, `est_loss 42–55 kL/d` |
+### 6.2 Thresholds (config table)
 
-**Explanations** are templates (EN + BN) filled only from `evidence` fields. No LLM in v1.
+| Key | Value | Meaning |
+|-----|-------|---------|
+| `NF_UPLIFT_MIN_PCT` | 10 | night flow ≥ +10% vs baseline median **and** robust z ≥ 3 → `night_flow_uplift` |
+| `NF_FLAT_PCT` | 5 | \|uplift\| < 5% = flat |
+| `LOSS_WIDEN_RATIO` / `LOSS_WIDEN_MIN_KL` | 1.5 / 15 | loss ≥ 1.5 × baseline loss **and** ≥ +15 kL/d → `apparent_loss_widening` |
+| `ARTIFACT_INFLOW_TOL_PCT` | 3 | `billing_artifact` = (loss < 0 **or** flag `billing_batch`) **and** inflow within ±3% of baseline |
+| `SURGE_MIN_PCT` | 5 | `demand_surge` = consumption ≥ +5% **and** inflow ≥ +5% **and** night flow flat **and** loss ratio < 1.3 |
+| `MULTI_CAUSE` | — | consumption ≥ +5% **and** night-flow uplift → `multi_cause` |
+| `REPORT_WINDOW_H` | 6 | reports counted in `[as_of − 6h, as_of]` |
+| `REPORT_DEDUP_SIM` | 0.8 | cosine (char 2–4 TF-IDF) ≥ 0.8 within 30 min = duplicate (after explicit `duplicate_of`) |
+| `REPORT_SATURATION` | 6 | `s_reports = min(1, unique / 6)` |
+| `SIGNAL_MIN` | 0.2 | a role "has signal" if s ≥ 0.2; "flat" if s < 0.2 |
+| `REPORTS_HIGH` | 0.5 | ≥ 3 unique reports in the window |
+| `AGREE_MIN` | 0.3 | role counts toward agreement if s ≥ 0.3 |
+| `CONF_REVIEW` | 0.6 | confidence < 0.6 → `review_required` |
+| `CONF_CAP_STALE` / `CONF_CAP_OFFLINE` / `CONF_CAP_REPORT_ONLY` | 0.5 / 0.35 / 0.5 | caps (F5, F3) |
+| `CONF_AGREE_BOOST` / `CONF_MAX` | 0.15 / 0.9 | F4; never above 0.9 |
+| `CONF_ROLE_DOWN_MULT` | 0.8 | F6 |
+| Labels | high ≥ 0.75 · medium 0.5–0.75 · low < 0.5 | `confidence_label` |
+| Weights (evidence) | temporal 0.5 · hydraulic 0.3 · reports 0.2 | renormalized over available roles |
 
-**Role toggles:** `POST /api/v1/admin/fail/role:<name>` → that role returns `unavailable` ("one role down" demo). `POST /api/v1/admin/fail/intel` → all roles bypassed → fallback ranker ("model service unavailable" demo). `POST /api/v1/admin/restore` clears them.
+### 6.3 Role scores and confidences
 
----
+| Role | Score `s_r` | Base `c_base` | Quality `q_r` (multiplied) |
+|------|-------------|---------------|----------------------------|
+| **R1 temporal** | `0.5·s_nf + 0.5·s_loss` with `s_nf = clip((uplift% − 5)/25)` and `s_loss = clip(loss_ratio − 1.2)` when ≥ +15 kL/d. Artifact (F1) and surge-only (F2) classified on the **newest** obs. CUSUM gives the onset date (evidence only). IsolationForest gives `iforest_outlier` (evidence; +0.05 to s, capped at 1). | 0.85 (0.6 if < 7 baseline rows) | effective flags of the newest obs: `ok` 1 · `estimated` 0.7 · `interpolated` 0.8 · `stale` 0.5 · `billing_batch` 1 (handled by F1) |
+| **R2 hydraulic** | `0.6·pressure + 0.4·wo`. pressure = severity {low .3, medium .6, high .9} × (1 if open, else 0.5^(hours since end / 12)). wo = open/assigned `suspected_leak` / `pressure_survey` WOs: `clip(age_d/14)·0.6 + 0.2·[sla < 48h]` | 0.8 | sensor feed: live 1 · stale 0.4 · offline 0.25 · no sensor 0.5 |
+| **R3 reports** | `min(1, unique/6)` in the 6h window (dedup: explicit `duplicate_of` → TF-IDF sim → same DMA). One incident = all reports of a DMA in the window. | `min(0.7, 0.3 + 0.1·unique)` (reports are never high-confidence) | `1 − 0.5·unmapped_fraction` (independent source: **not** affected by sensor staleness) |
+| **R4 impact** | `0.4·clip(excess_loss_kl/100) + 0.35·critical + 0.25·clip(pop/60000)`. critical = max{hospital 1, clinic .8, school .6} + 0.1 per extra site, cap 1. | 0.9 | `q_temporal` (excess loss comes from R1) |
 
-## 6. Fusion policy (`app/fusion/policy.py`, `policy-1.0`)
+**Stale/estimated flags propagate** to R1 (metrics are stale or estimated) and R2 (sensor). R3 is a separate feed and is not affected. R4 inherits R1's quality. Factor bars render each role with its own confidence (DESIGN.md: hatched segment when `q < 1`).
 
-### 6.1 Score
+### 6.4 Aggregation
 ```
-priority = Σ w_r · score_r · conf_r       over available roles
-           w = {temporal: .35, hydraulic: .20, reports: .15, impact: .30}
-           (renormalized over available roles)
+evidence   = Σ_r∈{t,h,r} w_r · s_r                       (w renormalized over available roles)
+priority   = evidence × (0.6 + 0.4 · s_impact)           (impact scales; it never creates suspicion alone)
+confidence = Σ_signal w_r · s_r · c_r / Σ_signal w_r · s_r   over roles with s_r ≥ SIGNAL_MIN
+             (no role with signal → confidence = mean c_r; the item is "no unusual pattern")
 ```
+Priority uses signal strength. Confidence uses input reliability. A stale DMA therefore **keeps its place in the queue** (no hidden leaks) but shows **low confidence + review**.
 
-### 6.2 Rules (applied in order; fired rules are recorded in `fusion_trace`)
+### 6.5 Fusion rules (order: classify → boosts → multipliers → caps → review)
+
 | # | Condition | Action |
 |---|-----------|--------|
-| F1 | `billing_artifact` and no night-flow uplift | pattern = artifact; priority × 0.1; **unranked**; next step "Meter audit / DMA review" |
-| F2 | `demand_surge`, no night-flow uplift | pattern = demand surge; priority × 0.3 |
-| F3 | reports high **and** temporal + hydraulic flat | `report_driven`; **verification-first**; confidence ≤ 0.5; `review_required` |
-| F4 | temporal + reports + hydraulic agree | confidence +0.15 (cap 0.9) |
-| F5 | DMA feed stale / offline | confidence cap 0.5 / 0.35; `rank_frozen_at = last_live_at`; caveat with timestamps; `review_required` |
-| F6 | a role unavailable | renormalize; confidence × 0.8; caveat "R2 hydraulic unavailable" |
-| F7 | `multi_cause` (surge + uplift) | keep the loss priority; narrative lists both causes |
-| F8 | final confidence < 0.6 | `review_required = true`; next step is "verify", never "dispatch" |
-| F9 | global | **no `auto_dispatch` field exists**; assignments are suggestions only |
+| F1 | newest obs = `billing_artifact`, no night-flow uplift | priority × 0.1, **unranked**, `review_required`, next step "Meter audit / DMA review" |
+| F2 | `demand_surge` only | priority × 0.3, pattern "Demand surge" |
+| F7 | `multi_cause` | keep the loss priority; narrative names both causes |
+| F4 | ≥ 2 of {t,h,r} with s ≥ 0.3 **and** all of them q = 1 | confidence + 0.15 |
+| F6 | any role unavailable | confidence × 0.8; caveat "R2 hydraulic unavailable" |
+| F3 | s_reports ≥ 0.5 **and** s_temporal < 0.2 **and** s_hydraulic < 0.2 | `report_driven`; priority × 0.7; confidence cap 0.5; next step "Verify on site" |
+| F5 | q_temporal < 1 **or** sensor stale/offline | cap 0.5 (stale/estimated) or 0.35 (offline); `evidence_frozen_at`; caveat with timestamps |
+| — | always | confidence = min(confidence, 0.9) |
+| F8 | confidence < 0.6 | `review_required`; next step must be "verify", never "dispatch" |
+| F9 | global | no `auto_dispatch` field; crew assignment is a suggestion |
 
-### 6.3 Output (per DMA)
+### 6.6 Calibration on the pack data (asserted in tests with tolerances)
+
+| Case | priority | confidence | Outcome |
+|------|---------:|-----------:|---------|
+| Fresh MDP-007 | ≈ 0.58 | ≈ 0.84 → high | **Rank #1** |
+| Fresh GUL-014 | ≈ 0.52 | ≈ 0.80 (+F4 → 0.9) → high | **Rank #2** (matches the PDF example) |
+| **B** DHN-003 | ≈ 0.16 × 0.7 ≈ 0.11 | 0.7 → **cap 0.5** | Below GUL and MDP, `review_required`, verify first |
+| **C** GUL-014 | ≈ 0.52 (keeps place) | ≈ 0.33 → **low** | Capped, review, caveat 14:32Z |
+| **C** MDP-007 | ≈ 0.58 | ≈ 0.39 → **cap 0.35** | Capped, review, caveat 10:05Z |
+| **A** JTR-002 | × 0.1 | — | Unranked artifact |
+| **E** GUL-014 | ≈ 0.09 | — | Drops below MDP-007 |
+
+### 6.7 Output (per DMA)
 ```json
 {
-  "dma_id": "DMA-GUL-014", "rank": 2, "priority": 0.71,
-  "pattern": ["night_flow_uplift", "report_cluster"],
-  "confidence": 0.48, "confidence_label": "medium", "review_required": true,
-  "factors": {"temporal": 0.26, "hydraulic": 0.12, "reports": 0.10, "impact": 0.23},
-  "evidence": {"nf_uplift_pct": 18, "reports_unique": 2, "wo": "WO-8831", "wo_age_d": 13,
+  "dma_id": "DMA-GUL-014", "rank": 2, "priority": 0.52,
+  "pattern": ["night_flow_uplift", "apparent_loss_widening"],
+  "confidence": 0.33, "confidence_label": "low", "review_required": true,
+  "factors": {
+    "temporal":  {"score": 0.69, "confidence": 0.30, "status": "degraded"},
+    "hydraulic": {"score": 0.67, "confidence": 0.32, "status": "degraded"},
+    "reports":   {"score": 0.33, "confidence": 0.50, "status": "ok"},
+    "impact":    {"score": 0.64, "confidence": 0.27, "status": "degraded"}
+  },
+  "evidence": {"nf_uplift_pct": 18.1, "loss_kl": 72, "baseline_loss_kl": 35,
+               "reports_unique": 2, "wo": "WO-8831", "wo_age_d": 13.4,
                "critical_sites": ["SITE-001", "SITE-002"]},
   "next_step": "Acoustic crew: verify before excavation",
-  "caveats": ["Pressure feed stale since 14:32Z, rank frozen"],
-  "disagreements": ["Reports rising while pressure is stale"],
+  "caveats": ["Pressure feed stale since 2025-12-01T14:32Z. Assessment uses data up to 14:32Z."],
+  "evidence_frozen_at": "2025-12-01T14:32:00Z",
+  "disagreements": ["Night-flow uplift while the pressure feed is stale"],
   "alternatives": ["DMA review", "Wait for live pressure"],
   "suggested_crew": "CREW-N1",
-  "fusion_trace": ["F5", "F8"],
+  "case_id": "CASE-WO-8831",
+  "fusion_trace": ["F4", "F5", "F8"],
   "policy_version": "policy-1.0",
   "model_versions": {"temporal": "1.0", "hydraulic": "1.0", "reports": "1.0", "impact": "1.0"}
 }
 ```
 
-### 6.4 Crew allocator
-- Greedy over the ranked list. Map the next step to a crew type: verify/acoustic → `acoustic_survey`, pressure → `pressure_survey`, meter → `meter_audit`, repair → `excavation_repair`.
+### 6.8 Crew allocator
+- Greedy over ranked items. Map next step → crew type:
+  - verify/acoustic → `acoustic_survey`
+  - pressure → `pressure_survey`
+  - meter → `meter_audit`
+  - repair → `excavation_repair`
 - Only crews with `status=available` whose shift covers `as_of`, and never more than `max_jobs_per_shift`.
-- Overflow → `waiting: no crew available`. Shown as a suggestion; a human clicks Assign.
+- Overflow → "waiting: no crew available". A human clicks Assign.
 
-### 6.5 Fallback ranker (`app/fusion/fallback.py`)
-- Rule score = night flow % over the 7-day median + open WO age + critical-site flag.
-- All items `review_required=true`, `mode="fallback"`, `policy_version="fallback-1.0"`.
+### 6.9 Fallback ranker (`app/fusion/fallback.py`)
+- Uses the observation view only (no roles): `night-flow % over the 7-day median` + `open WO age` + `critical-site flag`. Artifact rule F1 is still applied.
+- All items `review_required=true`, `confidence_label="low"`, `mode="fallback"`, `policy_version="fallback-1.0"`.
+
+### 6.10 Explanations
+Templates (EN + BN) in `app/fusion/explain.py`, filled **only** from `evidence`, `caveats` and `next_step`. No LLM in v1.
 
 ---
 
-## 7. Cases and audit
+## 7. Role toggles and admin
 
+All admin endpoints live under **`/api/v1/admin/`** and require `X-Admin-Token`:
+- `POST /api/v1/admin/fail/intel` → fallback ranker
+- `POST /api/v1/admin/fail/role:<temporal|hydraulic|reports|impact>` → that role returns `unavailable`
+- `POST /api/v1/admin/fail/db_readonly` *(stretch)* → writes return 503, reads served from the snapshot
+- `POST /api/v1/admin/restore` → clears all toggles
+- `POST /api/v1/admin/reset` → drop, re-seed, clock back to `AS_OF`, recompute
+
+**Token rules:**
+- `ADMIN_TOKEN` must be set. If it is unset or empty, admin endpoints return **503 "admin disabled: set ADMIN_TOKEN"**. There is no silent default.
+- If it equals `change-me`, the app logs WARN `admin.insecure_token` on start, and `/health` shows `admin_token: insecure`.
+- `make env` generates a random token into `.env`.
+
+---
+
+## 8. Cases and audit
+
+### 8.1 State machine
 ```
 new → assigned → acknowledged → in_progress → resolved → closed
           │            │              │
           └────────────┴──────────────┴──→ escalated → assigned
+system:wo_sync may move any open state → closed (with resolution_code)
 ```
-- A case is created per DMA when it enters the top N, or manually. It links to `work_order` where one exists.
-- `owner` (role) and `assignee` (crew) are separate, so the UI shows "sent to / owned by / next step / status".
-- Every transition writes `case_audit(id, case_id, ts, actor, actor_role, from_state, to_state, note, snapshot_version)` and logs `case.transition`.
+- `owner` (role) and `assignee` (crew) are separate fields.
+- Every transition writes `case_audit(id, case_id, ts, actor, actor_role, from_state, to_state, note, resolution_code, snapshot_version)` + logs `case.transition`.
 - Export: `GET /api/v1/cases/{id}/audit.csv`.
+
+### 8.2 WO → case mapping (guarantees the Scenario E audit)
+- **At seed**, every work order with status ≠ closed gets a case: `case_id = "CASE-" + wo_id`, `owner = assignee_role or "control_room"`.
+  - State mapping: `open → new`, `assigned → assigned`, `in_progress → in_progress`, `escalated → escalated`.
+  - Seed cases: **CASE-WO-8831 (GUL-014)**, CASE-WO-9012 (MDP-007), CASE-WO-9100 (DHN-003), CASE-WO-9155 (JTR-002).
+- **Auto-cases:** a DMA entering the top 3 with no open case gets `CASE-<dma_id>-<n>`, owner `control_room`, state `new`. At most one open case per DMA.
+- **WO sync:** a WO update (Scenario E or an upload) applies to its case through the state machine as actor `system:wo_sync`.
+  - WO-8831 `closed` → CASE-WO-8831 `→ closed`, with `closed_at`, `resolution_code=leak_repaired` and notes in the audit row.
+  - The owner is preserved. It's idempotent (no second audit row on re-replay).
 
 ---
 
-## 8. Data model (SQLite)
+## 9. Data model (SQLite)
 
 | Table | Key columns |
 |-------|-------------|
+| `system_state` | key PK, value (as_of, toggles, seed version) |
 | `dma` | dma_id PK, name, zone, centroid_lat/lon, population, pipe_km, geom_json (nullable) |
-| `dma_metric` | dma_id, ts, consumption, night_flow, inflow, flags (JSON), **source**, ingest_id · UNIQUE(dma_id, ts, source) |
-| `dma_status` | dma_id, ts, flags (JSON), source |
-| `sensor_feed` | sensor_id PK, dma_id, feed_status, last_live_at |
+| `dma_metric` | dma_id, ts, consumption, night_flow, inflow, flags JSON, source, ingest_id · UNIQUE(dma_id, ts, source) |
+| `dma_status` | dma_id, ts, flags JSON, source · UNIQUE(dma_id, ts, source) |
+| `sensor_feed` | sensor_id PK, dma_id, feed_status, last_live_at, source |
 | `pressure_event` | event_id PK, dma_id, ts_start, ts_end, severity, kpa, sensor_id, feed_status |
-| `citizen_report` | report_id PK, ts, channel, text, language_raw, language_detected, landmark, dma_id, dma_source, lat, lon, duplicate_of, cluster_id, needs_review |
+| `citizen_report` | report_id PK, ts, channel, text, language_raw, language_detected, landmark, dma_id, dma_source, lat, lon, duplicate_of, cluster_id, needs_review, source |
 | `work_order` | wo_id PK, dma_id, opened_at, type, status, priority_hint, sla_hours, assignee_role, closed_at, resolution_code, notes |
 | `critical_site`, `crew`, `landmark` | per CSV |
-| `ingest_run` | id, file, entity, started_at, accepted, rejected, warnings |
+| `ingest_run` | id, file, entity, source, started_at, accepted, unchanged, rejected, warnings |
 | `ingest_reject` | ingest_id, row_no, field, reason, raw (PII-redacted) |
-| `metrics_eval` | dma_id, ts, ground_truth_tag (**validation only**) |
-| `queue_snapshot` | version PK, as_of, mode, policy_version, payload (JSON) |
-| `case`, `case_audit` | §7 |
-| `fusion_event` | snapshot_version, dma_id, rules_fired (JSON), inputs (JSON) |
+| `metrics_eval` | dma_id, ts, ground_truth_tag (validation only) |
+| `queue_snapshot` | version PK, as_of, mode, policy_version, payload JSON (queue + per-DMA detail) |
+| `case` | case_id PK, dma_id, wo_id (nullable), state, owner, assignee, next_step, opened_at, updated_at |
+| `case_audit` | §8.1 |
+| `fusion_event` | snapshot_version, dma_id, rules_fired JSON, inputs JSON |
 
 - Schema: `app/db/schema.sql`, applied on start.
 - `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=3000`.
 
 ---
 
-## 9. API (v1)
+## 10. API (v1, single source of truth for paths)
 
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/health` | Liveness + readiness: DB ok, seeded, each role status, mode, versions |
+| GET | `/health` | DB ok, seeded, `as_of`, each role status, mode, versions, admin token state |
 | GET | `/metrics` | Prometheus |
-| GET | `/api/v1/queue` | Latest snapshot (**load-test target**) |
-| GET | `/api/v1/dma/{id}` | Detail + 28d series for sparklines + role outputs |
+| GET | `/api/v1/queue` | In-memory snapshot (**load-test target**) |
+| GET | `/api/v1/dma/{id}` | **Precomputed** at recompute (series, role outputs, case). Served from memory. |
 | GET | `/api/v1/map` | GeoJSON (2 polygons + approx centroid points) with rank band + degraded flag |
-| POST | `/api/v1/ingest/upload` | Multipart → `{entity, accepted, rejected, warnings, rejects[]}` |
-| GET | `/api/v1/ingest/runs`, `/runs/{id}/rejects` | Ingest log |
-| POST | `/api/v1/scenarios/{id}/replay` | A–E |
-| POST | `/api/v1/clock` | Set `as_of` |
-| GET/POST | `/api/v1/cases`, `/cases/{id}/transition` | Body `{to, actor, note}` |
-| GET | `/api/v1/cases/{id}/audit`, `/audit.csv` | |
-| GET | `/api/v1/system` | Feeds, roles, mode, versions, crew capacity |
-| POST | `/api/v1/admin/fail/{target}`, `/admin/restore`, `/admin/reset` | Require `X-Admin-Token` = `ADMIN_TOKEN` env |
+| POST | `/api/v1/ingest/upload` | → `{entity, accepted, unchanged, rejected, warnings, rejects[]}` |
+| GET | `/api/v1/ingest/runs`, `/api/v1/ingest/runs/{id}/rejects` | |
+| POST | `/api/v1/scenarios/{a..e}/replay` | Idempotent; returns counts + new `as_of` |
+| GET/POST | `/api/v1/clock` | Read / set `as_of` (forward only) |
+| GET/POST | `/api/v1/cases`, `/api/v1/cases/{id}/transition` | Body `{to, actor, note}` |
+| GET | `/api/v1/cases/{id}/audit`, `/api/v1/cases/{id}/audit.csv` | |
+| GET | `/api/v1/system` | Feeds, roles, mode, versions, crew capacity, toggles |
+| POST | `/api/v1/admin/fail/{target}`, `/api/v1/admin/restore`, `/api/v1/admin/reset` | §7 |
 
 - Every response carries the `X-Policy-Version` and `X-Snapshot-Version` headers.
 - Static UI: `/` (Command), `/ingest.html`, `/ops.html`.
 
 ---
 
-## 10. Resilience matrix
+## 11. Resilience matrix
 
 | Failure | Demo trigger | Behavior | Visible in UI |
 |---------|--------------|----------|---------------|
-| Model / intelligence unavailable | `POST /admin/fail/intel` | Fallback ranker, all `review_required` | Banner "Fallback ranking · manual review" |
-| One role down | `POST /admin/fail/role:hydraulic` | Fuse the rest, confidence × 0.8 | Status strip `Roles 3/4`, caveat on cards |
-| Invalid ingest | Upload `invalid_ingest.csv` | 6 rejects logged | Ingest reject table |
-| Stale feed | Replay C | Per-DMA cap + rank freeze | Hatch badges, caveat, strip `Pressure · degraded (2)` |
-| Low confidence | Any item < 0.6 | `review_required`, verify-only next step | Review chip |
-| DB issue *(stretch)* | `POST /admin/fail/db_readonly` | Serve the in-memory snapshot; writes → 503 "read-only, retry" | Banner "Read-only · snapshot HH:MM" |
+| Intelligence unavailable | `POST /api/v1/admin/fail/intel` | Fallback ranker, all `review_required` | Banner "Fallback ranking · manual review" |
+| One role down | `POST /api/v1/admin/fail/role:hydraulic` | Fuse the rest (F6) | Status strip `Roles 3/4`, caveat |
+| Invalid ingest | Upload `invalid_ingest.csv` | 6 rejects logged | Reject table |
+| Stale feed | Replay C | F5 per DMA | Hatch badges, caveat, strip `Pressure · degraded (2)` |
+| Low confidence | Any item < 0.6 | F8 | Review chip, verify-only next step |
+| DB issue *(stretch)* | `POST /api/v1/admin/fail/db_readonly` | Snapshot reads; writes 503 "read-only, retry" | Banner "Read-only · snapshot HH:MM" |
 
-The tie-break rule may ask for "B and C together on the same baseline": run `make reset` → `make replay-b` → `make replay-c`.
+Tie-break demo: `make reset && make replay-b && make replay-c` (or C then B; same result).
 
 ---
 
-## 11. Observability
+## 12. Observability
 
-- **Logs:** JSON lines to stdout with `ts, level, event, request_id, dma_id, snapshot_version`.
-  - Events: `seed.completed`, `ingest.completed`, `ingest.row_rejected`, `recompute.started/finished`, `role.failed`, `fusion.rule_fired`, `fallback.activated`, `case.transition`, `admin.toggle`.
-  - **PII redaction:** a logging filter masks phone numbers and emails in report text → `[redacted]`. Raw report text is never logged at INFO.
-- **Metrics (`prometheus-client`):**
+- **Logs:** JSON lines with `ts, level, event, request_id, dma_id, snapshot_version, as_of`.
+  - Events: `seed.completed`, `ingest.completed`, `ingest.row_rejected`, `scenario.replayed`, `clock.advanced`, `recompute.started/finished`, `role.failed`, `fusion.rule_fired`, `fallback.activated`, `case.transition`, `admin.toggle`, `admin.insecure_token`.
+  - PII redaction filter: phones/emails → `[redacted]`. Raw report text is never logged at INFO.
+- **Metrics:**
   - `http_request_duration_seconds{path,method,status}`
   - `ingest_rows_total{entity,result,reason}`
   - `recompute_duration_seconds`
@@ -301,24 +437,25 @@ The tie-break rule may ask for "B and C together on the same baseline": run `mak
   - `fusion_rules_fired_total{rule}`
   - `queue_mode{mode}`
   - `case_transitions_total{to}`
-  - `feed_staleness_seconds{dma}`
-- **Optional** (`make observe`): Prometheus scrapes `app:8000/metrics`. Grafana has one provisioned dashboard (latency, ingest accepted/rejected, roles up, fusion rules, feed staleness).
-- The UI **Ops page** shows `/health` + `/system` + the latest load-test summary even without Grafana.
+  - `dma_confidence{dma}`
+  - `feed_degraded{dma}`
+- **Optional** `make observe`: Prometheus scrapes `app:8000/metrics`; Grafana has one provisioned dashboard.
+- The Ops page shows `/health` + `/api/v1/system` + the last load-test summary even without Grafana.
 
 ---
 
-## 12. Load test (`loadtest/run.py`)
+## 13. Load test (`loadtest/run.py`)
 
-- httpx `AsyncClient`, levels **10 / 20 / 50** concurrent clients × 30s each on `GET /api/v1/queue`, plus 10% `GET /api/v1/dma/{id}`.
-- Reports p50 / p95 / p99, RPS and error % per level. Writes `loadtest/results/results.json` and `docs/LOADTEST.md` (method, machine, table).
+- httpx `AsyncClient` at levels **10 / 20 / 50** × 30s. 90% `GET /api/v1/queue`, 10% `GET /api/v1/dma/{id}`. Both are served from memory (§4, step 5).
+- Reports p50/p95/p99, RPS and error % per level → `loadtest/results/results.json` + `docs/LOADTEST.md`.
 - Targets: p95 < 300 ms, errors < 1%.
-- Bonus: rerun with `admin/fail/intel` active to show the fallback holds under load.
+- Bonus: rerun with `/api/v1/admin/fail/intel` active.
 
 ---
 
-## 13. Docker setup
+## 14. Docker setup
 
-### 13.1 Files
+### 14.1 Files
 
 **`Dockerfile`**
 ```dockerfile
@@ -362,7 +499,7 @@ services:
       DATA_PACK_DIR: /data_pack
       DB_PATH: /var/lib/neurahack/neurahack.db
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"   # set APP_BIND=0.0.0.0 to expose on the LAN
     volumes:
       - ./Data_Pack/Data_Pack:/data_pack:ro
       - app_data:/var/lib/neurahack
@@ -373,7 +510,7 @@ services:
     image: prom/prometheus:v2.53.0
     volumes:
       - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    ports: ["9090:9090"]
+    ports: ["127.0.0.1:9090:9090"]
     depends_on:
       app: { condition: service_healthy }
 
@@ -381,12 +518,12 @@ services:
     profiles: ["observe"]
     image: grafana/grafana:11.1.0
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     volumes:
       - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     depends_on: [prometheus]
 
   loadtest:                        # docker compose --profile test run --rm loadtest
@@ -403,14 +540,16 @@ volumes:
   app_data:
 ```
 
-**`.env.example`** (copy to `.env`; `.env` is git-ignored)
+**`.env.example`** (`make env` copies it to `.env` and replaces the tokens with random values; `.env` is git-ignored)
 ```dotenv
+APP_BIND=127.0.0.1
 APP_PORT=8000
 AS_OF=2025-12-01T18:00:00Z
 SEED_ON_START=true
 LOG_LEVEL=INFO
 ADMIN_TOKEN=change-me
 GRAFANA_ADMIN_PASSWORD=change-me
+# STALE_AFTER_MIN=        # unset = status-driven freshness (demo default)
 ```
 
 **`.dockerignore`**
@@ -422,6 +561,7 @@ GRAFANA_ADMIN_PASSWORD=change-me
 Data_Pack
 loadtest/results
 *.pdf
+*.db
 ```
 
 **`requirements.txt`** (pinned)
@@ -439,59 +579,68 @@ httpx==0.27.*
 pytest==8.*
 ```
 
-`.gitignore` additions: `.env`, `loadtest/results/`, `*.db`.
+`.gitignore` additions: `.env`, `*.db`, `loadtest/results/`.
 
-### 13.2 Runbook (Makefile)
+### 14.2 Runbook (Makefile)
 
 | Command | Does |
 |---------|------|
-| `make up` | `cp -n .env.example .env; docker compose up -d --build` |
+| `make env` | If `.env` is missing: copy `.env.example` and set `ADMIN_TOKEN` / `GRAFANA_ADMIN_PASSWORD` to `openssl rand -hex 16` |
+| `make up` | `make env && docker compose up -d --build` |
 | `make health` | `curl -s localhost:8000/health` |
 | `make logs` | `docker compose logs -f app` |
-| `make reset` | `docker compose exec app python -m app.cli reset` (clean seeded baseline) |
-| `make replay-b` / `make replay-c` (… a, d, e) | `docker compose exec app python -m app.cli replay <x>` |
-| `make invalid` | `docker compose exec app python -m app.cli ingest /data_pack/samples/invalid_ingest.csv` |
+| `make reset` | `docker compose exec app python -m app.cli reset` |
+| `make replay-a` … `make replay-e` | `docker compose exec app python -m app.cli replay <x>` |
+| `make invalid` | ingest `/data_pack/samples/invalid_ingest.csv` |
 | `make test` | `docker compose exec app pytest -q` |
 | `make loadtest` | `docker compose --profile test run --rm loadtest` |
-| `make observe` | `docker compose --profile observe up -d` → Grafana :3000, Prometheus :9090 |
+| `make observe` | `docker compose --profile observe up -d` |
 | `make down` / `make clean` | Stop / stop and delete the volume |
 
-### 13.3 Startup sequence
+### 14.3 Startup sequence
 1. Apply `schema.sql`.
-2. If the DB is empty and `SEED_ON_START=true`: seed `samples/` + generated baseline → `seed.completed`.
-3. First recompute → snapshot v1.
-4. `/health` returns `status: ready`.
+2. Check `ADMIN_TOKEN` (disabled or insecure warning).
+3. If the DB is empty: seed + baseline + seed cases → `seed.completed`.
+4. Restore `as_of` from `system_state`, or take it from env.
+5. First recompute → snapshot.
+6. `/health` returns `ready`.
 
-### 13.4 Clean-machine and offline readiness
-- The only prerequisite is **Docker** (with Compose v2).
-- The image build needs internet once (base image + pip). Build before the event and keep a backup with `docker save neurahack-app:v1 > neurahack-app.tar`.
-- At runtime the app needs **no internet**: Alpine.js, MapLibre and the fonts (Inter, JetBrains Mono, Noto Sans Bengali) are vendored, and the map uses no basemap tiles.
+### 14.4 Offline assets (hour 0–1 task, committed to git)
+- `scripts/vendor_assets.sh` downloads **pinned versions** into `web/vendor/` and records sha256 in `web/vendor/SOURCES.md` (with licenses):
+  - `alpine.min.js` (Alpine.js 3.x)
+  - `maplibre-gl.js` + `maplibre-gl.css` (MapLibre GL 4.x)
+  - `fonts/`: Inter, JetBrains Mono, Noto Sans Bengali (woff2, OFL)
+- The files are **committed**. The script is only for refreshing them. The app never references a CDN.
+- **MapLibre offline style:** inline style object with `sources: {}` + a `background` layer only. DMA polygons/points are added as GeoJSON sources at runtime. **No `glyphs` / symbol layers**: DMA labels are HTML markers (`maplibregl.Marker`), so no font PBFs are needed.
+- The clean-machine prerequisite is Docker only. The build needs internet once; keep `docker save neurahack-app:v1 > neurahack-app.tar` as a backup.
 
 ---
 
-## 14. Repo layout
+## 15. Repo layout
 
 ```
 neurahack/
 ├─ Dockerfile  docker-compose.yml  .dockerignore  .env.example  Makefile  requirements.txt
-├─ README.md  CONTEXT.md  DESIGN.md  ARCHITECTURE.md
+├─ README.md  CONTEXT.md  DESIGN.md  ARCHITECTURE.md  AGENTS.md
 ├─ Data_Pack/Data_Pack/...            (given; mounted read-only)
 ├─ app/
 │  ├─ main.py  config.py  clock.py  logging.py  metrics.py  cli.py
 │  ├─ db/{schema.sql, conn.py}
-│  ├─ ingest/{detect.py, normalize.py, validate.py, loaders.py, scenarios.py}
+│  ├─ ingest/{detect.py, normalize.py, validate.py, upsert.py, loaders.py, scenarios.py}
 │  ├─ gen/baseline.py
+│  ├─ obs/view.py                    (newest observation + effective flags + baseline window)
 │  ├─ nlp/{normalize.py, banglish.py, gazetteer.py}
 │  ├─ roles/{base.py, temporal.py, hydraulic.py, reports.py, impact.py}
-│  ├─ fusion/{policy.py, ranker.py, crews.py, fallback.py, explain.py}
-│  ├─ cases/{service.py, states.py}
-│  └─ routes/{queue.py, dma.py, ingest.py, scenarios.py, cases.py, system.py, admin.py}
+│  ├─ fusion/{config.py, policy.py, ranker.py, crews.py, fallback.py, explain.py}
+│  ├─ cases/{service.py, states.py, wo_sync.py}
+│  └─ routes/{queue.py, dma.py, ingest.py, scenarios.py, clock.py, cases.py, system.py, admin.py}
 ├─ web/
 │  ├─ index.html  ingest.html  ops.html
 │  ├─ css/{tokens.css, app.css}
 │  ├─ js/{api.js, command.js, ingest.js, ops.js, map.js}
-│  └─ vendor/{alpine.min.js, maplibre-gl.js, maplibre-gl.css, fonts/}
-├─ tests/{test_ingest.py, test_scenarios.py, test_fusion.py}
+│  └─ vendor/{alpine.min.js, maplibre-gl.js, maplibre-gl.css, fonts/, SOURCES.md}
+├─ scripts/vendor_assets.sh
+├─ tests/{test_ingest.py, test_observation.py, test_scenarios.py, test_fusion.py, test_cases.py}
 ├─ eval/{eval_ground_truth.py, eval_holdout.py}
 ├─ loadtest/{run.py, results/}
 ├─ ops/{prometheus.yml, grafana/provisioning/...}
@@ -500,30 +649,39 @@ neurahack/
 
 ---
 
-## 15. Validation approach (deliverable #4)
+## 16. Validation approach
 
-- **Unit tests:** normalizers; all 6 invalid rows rejected with the expected reason; Scenario B dedup (10 raw → expected clusters); artifact classifier on DHN-003 2025-11-30 and Scenario A.
-- **Scenario assertions (`tests/test_scenarios.py`)**, each starting from `reset`:
-  - B → DHN-003 `review_required`, confidence ≤ 0.5, ranked below GUL-014 and MDP-007
-  - C → GUL-014 / MDP-007 confidence capped, `rank_frozen_at` set, original metric ts unchanged
-  - B then C on the same baseline → both properties hold
-  - E → WO-8831 closed in audit with the owner preserved; GUL-014 rank drops
-- **Offline eval (`eval/`):**
-  - role patterns vs `ground_truth_tag` (precision/recall per tag)
-  - holdout: BRD-005 flagged, UTT-011 not
-- **CI (stretch):** GitHub Actions running `docker compose build` + `pytest`.
+Every scenario test starts from `reset`.
+
+| Test | Assertion |
+|------|-----------|
+| invalid ingest | 0 accepted, 6 rejected, expected reason per row |
+| idempotent replay | replay B twice → second run `unchanged` only, 0 rejects, same snapshot hash |
+| newest observation | DHN-003 not artifact at 12-01; JTR-002 artifact after A; a later normal row clears it |
+| baseline exclusion | flagged rows never enter the baseline window |
+| fresh ranking | MDP-007 #1, GUL-014 #2, GUL confidence ≥ 0.75 |
+| **B** | DHN-003 `report_driven`, confidence ≤ 0.5, `review_required`, rank below GUL-014 and MDP-007 |
+| **C** | GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` = last_live_at, metric `ts` unchanged, temporal factor `degraded` |
+| **B→C and C→B** | identical snapshots (excluding version/timestamps), both properties hold |
+| **E** | CASE-WO-8831 closed via `system:wo_sync`, owner preserved, resolution in audit, GUL-014 rank drops; re-replay adds no audit row |
+| D | MDP-007 `multi_cause` |
+| F6 / fallback | disable a role → confidence × 0.8 + caveat; disable intel → `mode=fallback`, all review |
+| no auto-dispatch | no `auto_dispatch` key anywhere in the API output |
+
+- **Offline eval (`eval/`):** patterns vs `ground_truth_tag` (precision/recall); holdout BRD-005 flagged, UTT-011 not.
+- **CI (stretch):** GitHub Actions: `docker compose build` + `pytest`.
 
 ---
 
-## 16. Build order (7-hour final, 4 people)
+## 17. Build order (7-hour final, 4 people)
 
 | Hour | A: Ingest + data | B: Intelligence | C: Fusion + API + cases | D: Web + DevOps |
 |------|------------------|-----------------|-------------------------|-----------------|
-| 0–1 | schema.sql, loaders, seed | role contract + R1 skeleton | FastAPI skeleton, clock, snapshot, `/health` | Dockerfile + compose + Makefile, web shell + tokens, vendored libs |
-| 1–3 | normalize / validate / rejects, baseline generator | R1 + R3 (dedup, gazetteer) | fusion F1–F9, ranker, crew allocator | Command page (queue + case card) |
-| 3–5 | scenario replays A–E, CLI, reset | R2 + R4, role toggles | cases + audit, fallback, admin endpoints | Ingest page, map, Ops page |
-| 5–6 | DATA_NOTE, ingest tests | eval on ground truth + holdout | scenario tests, `/system`, metrics | load test + LOADTEST.md, optional Grafana |
-| 6–7 | **All:** clean-machine `docker compose up` · rehearse B, C, B+C · architecture.png · README · RESPONSIBLE_DESIGN · DEMO_SCRIPT |
+| 0–1 | schema.sql, loaders, upsert policy, seed | `config.py`, role contract, observation view | FastAPI skeleton, clock, snapshot, `/health` | Dockerfile + compose + Makefile, **vendor assets + commit**, web shell + tokens |
+| 1–3 | normalize/validate/rejects, baseline generator | R1 (newest-obs classifier, MAD, CUSUM) + R3 | fusion F1–F9, aggregation, ranker, crews | Command page (queue + case card) |
+| 3–5 | scenario replays A–E (idempotent), CLI, reset | R2 + R4, toggles, IsolationForest | cases + WO sync + audit, fallback, admin | Ingest page, map (offline style), Ops page |
+| 5–6 | DATA_NOTE, ingest + observation tests | calibration check (§6.6), eval | scenario tests, metrics | load test + LOADTEST.md, optional Grafana |
+| 6–7 | **All:** clean-machine `make up` · rehearse B, C, B+C · architecture.png · README · RESPONSIBLE_DESIGN · DEMO_SCRIPT |
 
-**Cut line if behind:** Grafana profile, DB read-only toggle, map (keep queue), Scenario D polish, IsolationForest (keep CUSUM + MAD).
-**Never cut:** fusion F3 / F5 / F8, invalid-ingest rejects, B and C replays + reset, case audit, load-test numbers, one-command deploy.
+**Cut line if behind:** Grafana, DB read-only toggle, map, Scenario D polish, IsolationForest.
+**Never cut:** newest-observation model, F3/F5/F8, invalid-ingest rejects, idempotent B/C replays + reset, WO→case audit, load-test numbers, one-command deploy.
