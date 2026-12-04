@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import csv
 import json
-import logging
 import os
 import re
 import sqlite3
@@ -30,9 +29,10 @@ from app.ingest.loaders import Loaded, LoadError, data_pack_dir, load_file
 from app.ingest.normalize import normalize
 from app.ingest.upsert import upsert
 from app.ingest.validate import redact, validate
+from app.logging import get_logger
 from app.nlp.gazetteer import Gazetteer
 
-log = logging.getLogger("app.ingest")
+log = get_logger("app.ingest")  # B-02 JSON logger (stdout, PII-redacted)
 
 try:  # B-02's Prometheus metrics; a no-op until B-02 is merged into track-a
     from app.metrics import ingest_rows_total as _INGEST_ROWS
@@ -84,9 +84,8 @@ def _record_rejects(conn: sqlite3.Connection, run_id: int, entity: str, file: st
             "INSERT INTO ingest_reject(ingest_id, row_no, field, reason, message, raw) VALUES (?,?,?,?,?,?)",
             (run_id, rej.row_no, rej.field, rej.reason, rej.message, raw),
         )
-        log.warning("ingest.row_rejected", extra={"event": "ingest.row_rejected", "file": file,
-                    "entity": entity, "table": table, "row_no": rej.row_no, "field": rej.field,
-                    "reason": rej.reason})
+        log.warning(f"rejected row {rej.row_no} of {file} ({entity}/{table}): {rej.reason}"
+                    f"{f' on {rej.field}' if rej.field else ''}", extra={"event": "ingest.row_rejected"})
         _count(entity, "rejected", rej.reason)
 
 
@@ -118,7 +117,7 @@ def _process(entity: str, loaded: Loaded, source: str, conn: sqlite3.Connection,
     except Exception as e:  # never leave a half-written file behind
         conn.execute("ROLLBACK TO ingest_file")
         conn.execute("RELEASE ingest_file")
-        log.exception("ingest.failed", extra={"event": "ingest.failed", "file": result.file})
+        log.exception(f"ingest of {result.file} failed; nothing stored", extra={"event": "ingest.failed"})
         result.error = f"ingest failed, nothing stored: {type(e).__name__}: {e}"
         return
     result.warnings.extend(up.warnings)
@@ -166,7 +165,7 @@ def ingest_file(path: str | os.PathLike, source: str, conn: sqlite3.Connection |
         )
         if own_conn:
             conn.close()
-    log.info("ingest.completed", extra={"event": "ingest.completed", "file": result.file,
-             "entity": result.entity, "source": source, "accepted": result.accepted,
-             "unchanged": result.unchanged, "rejected": result.rejected, "error": result.error})
+    log.info(f"{result.file} ({result.entity}, {source}): accepted {result.accepted}, unchanged "
+             f"{result.unchanged}, rejected {result.rejected}{f', error: {result.error}' if result.error else ''}",
+             extra={"event": "ingest.completed"})
     return result

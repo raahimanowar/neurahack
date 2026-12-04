@@ -115,3 +115,32 @@ def test_harness_seeded_db_and_client_skip_until_built(request):
             request.getfixturevalue(name)
         except pytest.skip.Exception as e:
             assert "not available yet" in str(e)
+
+
+def test_harness_isolates_b02_clock(tmp_path):
+    """A-03 + B-02: the simulated clock writes into this test's DB, never a shared or system path."""
+    import app.clock as clock
+    from datetime import datetime
+
+    assert clock._DB_PATH == tmp_path / "neurahack.db"
+    assert clock.advance_to(datetime.fromisoformat("2025-12-02T00:00:00+00:00"))
+    from app.db.conn import connect
+    assert connect(tmp_path / "neurahack.db").execute(
+        "SELECT value FROM system_state WHERE key='as_of'").fetchone()[0] == "2025-12-02T00:00:00Z"
+
+
+def test_ingest_logs_are_json_lines_on_stdout(tmp_db, data_dir, capsys):
+    """B-02 alignment: ingest events reach the JSON log stream with details in the redacted message."""
+    import json
+    import logging
+    import sys
+
+    from app.ingest import ingest_file
+    handler = logging.getLogger("app.ingest").handlers[0]
+    handler.setStream(sys.stdout)  # bind to pytest's captured stdout for this test
+    ingest_file(data_dir / "samples/invalid_ingest.csv", "upload", conn=tmp_db)
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    rejected = [x for x in lines if x["event"] == "ingest.row_rejected"]
+    done = [x for x in lines if x["event"] == "ingest.completed"]
+    assert len(rejected) == 6 and rejected[0]["level"] == "WARNING" and "unknown_dma" in " ".join(x["message"] for x in rejected)
+    assert len(done) == 1 and "rejected 6" in done[0]["message"]
