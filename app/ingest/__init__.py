@@ -6,10 +6,10 @@ calls :func:`ingest_file`. Pipeline:
     load (A-04) → detect entity (A-04) → normalize (A-06) → validate + reject (A-07)
     → upsert (A-08) → record ingest_run → IngestResult
 
-Done so far: load, detection, normalization, validation, reject bookkeeping
-(``ingest_reject`` rows + a WARN log + ``ingest_rows_total`` per reject).
-Until A-08 lands, valid rows are **not stored** and ``accepted`` stays 0; the result
-says so explicitly and never claims rows were accepted.
+Each file is written inside one SQLite savepoint: it is stored completely (valid rows
++ reject records) or, on an unexpected error, not at all. Rejects get an ``ingest_reject``
+row, a WARN ``ingest.row_rejected`` log and an ``ingest_rows_total`` increment. Re-ingesting
+the same data is idempotent: rows come back as ``unchanged`` (ARCHITECTURE.md §5.3).
 """
 
 from __future__ import annotations
@@ -23,12 +23,13 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.contracts import IngestResult
+from app.contracts import IngestResult, RejectRow
 from app.db.conn import connect, init_db
 from app.ingest.detect import describe_mismatch, detect_entity
 from app.ingest.loaders import Loaded, LoadError, data_pack_dir, load_file
 from app.ingest.normalize import normalize
-from app.ingest.validate import Validated, redact, validate
+from app.ingest.upsert import upsert
+from app.ingest.validate import redact, validate
 from app.nlp.gazetteer import Gazetteer
 
 log = logging.getLogger("app.ingest")
@@ -39,7 +40,7 @@ except ImportError:  # pragma: no cover - depends on merge state
     _INGEST_ROWS = None
 
 SOURCE_RE = re.compile(r"^(sample|generated|upload|holdout|scenario_[a-e])$")
-PIPELINE_PENDING = "valid rows not stored yet: upsert arrives in A-08"
+BOOKKEEPING = {"metrics_eval", "system_state", "holdout"}  # not counted as stored data rows
 
 
 def _now() -> str:
@@ -74,8 +75,9 @@ def _known_dmas(conn: sqlite3.Connection, batch_records: dict, warnings: list[st
     return known
 
 
-def _record_rejects(conn: sqlite3.Connection, run_id: int, entity: str, file: str, v: Validated) -> None:
-    for table, rej, rec in v.rejects:
+def _record_rejects(conn: sqlite3.Connection, run_id: int, entity: str, file: str,
+                    rejects: list[tuple[str, RejectRow, dict]]) -> None:
+    for table, rej, rec in rejects:
         raw = redact(json.dumps({k: val for k, val in rec.items() if not k.startswith("_")},
                                 ensure_ascii=False, default=str))
         conn.execute(
@@ -89,21 +91,45 @@ def _record_rejects(conn: sqlite3.Connection, run_id: int, entity: str, file: st
 
 
 def _process(entity: str, loaded: Loaded, source: str, conn: sqlite3.Connection,
-             result: IngestResult, run_id: int) -> Validated:
-    """Normalize (A-06) → validate (A-07) → upsert (A-08)."""
+             result: IngestResult, run_id: int) -> None:
+    """Normalize (A-06) → validate (A-07) → upsert (A-08), all writes in one savepoint."""
     gaz = _gazetteer(conn) if entity == "citizen_reports" else None
     batch = normalize(entity, loaded, source, gazetteer=gaz)
     result.warnings.extend(batch.warnings)
     known = _known_dmas(conn, batch.records, result.warnings)
     v = validate(batch.records, known, str(data_pack_dir() / "schemas"))
-    result.rejects = [rej for _, rej, _ in v.rejects]
-    result.rejected = len(result.rejects)
-    _record_rejects(conn, run_id, entity, result.file, v)
-    data_tables = {t: len(r) for t, r in v.valid.items() if t not in ("metrics_eval", "system_state")}
+    data_tables = {t: len(r) for t, r in v.valid.items() if t not in BOOKKEEPING}
     n_valid = sum(data_tables.values())
     counts = ", ".join(f"{t}={n}" for t, n in sorted(data_tables.items())) or "none"
-    result.warnings.append(f"{n_valid} valid row(s) ({counts}), {result.rejected} rejected; {PIPELINE_PENDING}")
-    return v
+    result.warnings.append(f"{n_valid} valid row(s) ({counts}), {len(v.rejects)} rejected by validation")
+
+    master_loaded = conn.execute("SELECT 1 FROM dma LIMIT 1").fetchone() is not None
+    store = v.valid
+    if n_valid and not master_loaded and entity != "dma_master":
+        result.error = "DMA master list not loaded yet: ingest samples/dma_master.csv first (or run the seed)"
+        store = {}  # still record the validation rejects below
+
+    conn.execute("SAVEPOINT ingest_file")
+    try:
+        up = upsert(conn, store, source, run_id)
+        rejects = v.rejects + up.rejects
+        _record_rejects(conn, run_id, entity, result.file, rejects)
+        conn.execute("RELEASE ingest_file")
+    except Exception as e:  # never leave a half-written file behind
+        conn.execute("ROLLBACK TO ingest_file")
+        conn.execute("RELEASE ingest_file")
+        log.exception("ingest.failed", extra={"event": "ingest.failed", "file": result.file})
+        result.error = f"ingest failed, nothing stored: {type(e).__name__}: {e}"
+        return
+    result.warnings.extend(up.warnings)
+    result.accepted, result.unchanged = up.accepted, up.unchanged
+    result.rejects = [rej for _, rej, _ in rejects]
+    result.rejected = len(result.rejects)
+    _count(entity, "accepted", "", up.accepted)
+    _count(entity, "unchanged", "", up.unchanged)
+    stored = ", ".join(f"{t} +{c['accepted']}/={c['unchanged']}" for t, c in sorted(up.by_table.items())) or "nothing"
+    result.warnings.append(f"stored: {stored} (accepted {up.accepted}, unchanged {up.unchanged}, "
+                           f"rejected {result.rejected})")
 
 
 def ingest_file(path: str | os.PathLike, source: str, conn: sqlite3.Connection | None = None) -> IngestResult:

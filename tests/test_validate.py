@@ -53,8 +53,10 @@ def test_invalid_ingest_gives_six_coded_rejects(tmp_db, data_dir, caplog):
     ("scenarios/scenario_e_case_closure/work_order_update.json", "scenario_e"),
     ("scenarios/scenario_e_case_closure/dma_metrics_normalize.csv", "scenario_e"),
 ])
-def test_invalid_none_in_good_pack_files(tmp_db, data_dir, rel, source):
-    r = ingest_file(data_dir / rel, source, conn=tmp_db)
+def test_invalid_none_in_good_pack_files(master_db, data_dir, rel, source):
+    if rel.endswith("work_order_update.json"):  # an update needs its work order (else unknown_work_order)
+        ingest_file(data_dir / "samples/work_orders.csv", "sample", conn=master_db)
+    r = ingest_file(data_dir / rel, source, conn=master_db)
     assert r.error is None and r.rejected == 0, [x.model_dump() for x in r.rejects]
 
 
@@ -87,12 +89,13 @@ def test_invalid_pressure_and_work_order_rules(tmp_db, tmp_path):
     assert [x.reason for x in ingest_file(w, "upload", conn=tmp_db).rejects] == ["schema:type:enum"]
 
 
-def test_invalid_metric_drops_its_ground_truth(tmp_db, tmp_path):
+def test_invalid_metric_drops_its_ground_truth(master_db, tmp_path):
     f = _csv(tmp_path, "m.csv", "dma_id,ts,metered_consumption_kl,night_flow_kl_h,inflow_kl,data_quality_flags,ground_truth_tag\n"
                                 "DMA-GUL-014,2025-12-02T00:00:00Z,-1,18,700,ok,physical_leak_onset\n"
                                 "DMA-GUL-014,2025-12-03T00:00:00Z,700,18,735,ok,physical_leak_onset\n")
-    r = ingest_file(f, "upload", conn=tmp_db)
-    assert r.rejected == 1 and any("1 valid row(s)" in x for x in r.warnings)
+    r = ingest_file(f, "upload", conn=master_db)
+    assert r.rejected == 1 and r.accepted == 1
+    assert master_db.execute("SELECT ts FROM metrics_eval WHERE source='upload'").fetchall()[0][0] == "2025-12-03T00:00:00Z"
 
 
 def test_invalid_scenario_c_with_bad_sensor(tmp_db, tmp_path):

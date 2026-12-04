@@ -92,8 +92,8 @@ def test_detect_binary_file_is_rejected(tmp_path):
 
 def test_ingest_file_records_run_and_reports_honestly(tmp_db, data_dir):
     r = ingest_file(data_dir / "samples/invalid_ingest.csv", "upload", conn=tmp_db)
-    assert (r.entity, r.accepted, r.error) == ("dma_metrics", 0, None)
-    assert any("not stored" in w for w in r.warnings)  # A-06..A-08 not built yet
+    assert (r.entity, r.accepted, r.rejected, r.error) == ("dma_metrics", 0, 6, None)
+    assert any(w.startswith("stored: nothing") for w in r.warnings)  # every row was rejected
     row = tmp_db.execute("SELECT entity, source, warnings FROM ingest_run WHERE id=?", (r.run_id,)).fetchone()
     assert (row["entity"], row["source"]) == ("dma_metrics", "upload")
     assert json.loads(row["warnings"]) == r.warnings

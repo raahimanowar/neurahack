@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import csv
-import os
-from pathlib import Path
 
 import pytest
 
@@ -12,26 +10,19 @@ from app.nlp.banglish import detect_language
 from app.nlp.gazetteer import Gazetteer
 from app.nlp.normalize import normalize_text
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA = Path(os.environ.get("DATA_PACK_DIR", ROOT / "Data_Pack" / "Data_Pack"))
+
+@pytest.fixture(scope="module")
+def gaz(data_dir) -> Gazetteer:
+    return Gazetteer.from_csv(data_dir / "samples" / "landmark_gazetteer.csv")
 
 
-def _reports() -> dict[str, dict]:
+@pytest.fixture(scope="module")
+def reports(data_dir) -> dict[str, dict]:
     rows = {}
     for f in ("samples/citizen_reports.csv", "scenarios/scenario_b_report_flood/citizen_reports_burst.csv"):
-        with open(DATA / f, encoding="utf-8", newline="") as fh:
+        with open(data_dir / f, encoding="utf-8", newline="") as fh:
             rows.update({r["report_id"]: r for r in csv.DictReader(fh)})
     return rows
-
-
-@pytest.fixture(scope="module")
-def gaz() -> Gazetteer:
-    return Gazetteer.from_csv(DATA / "samples" / "landmark_gazetteer.csv")
-
-
-@pytest.fixture(scope="module")
-def reports() -> dict[str, dict]:
-    return _reports()
 
 
 # ------------------------------------------------------------------ normalize

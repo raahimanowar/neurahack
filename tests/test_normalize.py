@@ -128,8 +128,9 @@ def test_normalize_reference_files_typed(data_dir, rel):
             assert r["ts_end"] is None  # open event
 
 
-def test_normalize_through_ingest_file(tmp_db, data_dir):
-    r = ingest_file(data_dir / "scenarios/scenario_c_stale_pressure/pressure_feed_status.json", "scenario_c", conn=tmp_db)
+def test_normalize_through_ingest_file(master_db, data_dir):
+    r = ingest_file(data_dir / "scenarios/scenario_c_stale_pressure/pressure_feed_status.json", "scenario_c", conn=master_db)
     summary = next(w for w in r.warnings if "valid row(s)" in w)
     assert "dma_status=2" in summary and "sensor_feed=3" in summary and "dma_metric" not in summary
-    assert tmp_db.execute("SELECT COUNT(*) FROM dma_metric").fetchone()[0] == 0
+    assert master_db.execute("SELECT COUNT(*) FROM dma_metric").fetchone()[0] == 0
+    assert master_db.execute("SELECT COUNT(*) FROM dma_status").fetchone()[0] == 2
