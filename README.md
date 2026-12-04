@@ -32,7 +32,7 @@ All data is synthetic. See [docs/DATA_NOTE.md](docs/DATA_NOTE.md).
 | 7 | Observability evidence | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | 8 | Resilience demonstration | [docs/OBSERVABILITY.md § Resilience](docs/OBSERVABILITY.md#resilience) · Ops page · [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
 | 9 | Load-test method and results | [docs/LOADTEST.md](docs/LOADTEST.md) · [loadtest/results/results.json](loadtest/results/results.json) |
-| 10 | Live demonstration | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
+| 10 | Live demonstration | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) · judge walkthrough [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md) |
 
 Design and build docs: [CONTEXT.md](CONTEXT.md) (brief digest, rubric, scope) ·
 [ARCHITECTURE.md](ARCHITECTURE.md) (stack, data flow, fusion rules, API) ·
