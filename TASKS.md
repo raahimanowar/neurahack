@@ -217,18 +217,20 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): open `/`, `/ingest.html`, `/ops.html` with the network off (DevTools offline) → render fine, Bangla test string correct · `SOURCES.md` lists versions + sha256
   - Review: T1 PASS (`python -m pytest tests/test_web_shell.py -q` → 6 passed); T2 PASS (`python -m pytest -q` → 24 passed); T4 PASS (`python -m pytest -q -k "vendor or shell"` → 14 passed: checksums, no CDN, Bangla string, local paths). T3 SKIP by agent — browser/offline check requires the live container; `make` unavailable and Docker daemon stopped. Static serving was exercised with FastAPI TestClient in T1; owner ran the offline browser check and approved.
   - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
-- [ ] **B-04** · Snapshot fixtures — `tests/fixtures/snapshot_{fresh,b,c,fallback}.json`, `ENGINE_FIXTURE` dev flag
+- [x] **B-04** · Snapshot fixtures — `tests/fixtures/snapshot_{fresh,b,c,fallback}.json`, `ENGINE_FIXTURE` dev flag
   - Deps: A-02 · Ref: ARCH §6.6, §6.7; PLAN §3.4
   - Accept: fixtures validate against `QueueSnapshot`; the Command shell renders them
   - Check (human): `ENGINE_FIXTURE=c make up` → Command shell renders the C fixture
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_fixtures.py -q` → 6 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 177 passed, 1 deselected); T4 PASS (unknown fixture name rejected; fallback has no `auto_dispatch`). T3 SKIP by agent — live `ENGINE_FIXTURE=c make up` browser check needs Docker/make, unavailable; owner approved. Wiring into `engine.current()` awaits A-12 (`app/engine.py` is A-owned and not present); `app/fixtures.current()` is ready for it.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
 
 ### P1 Core (0:45–2:30)
-- [ ] **B-05** · Cases module — `app/cases/states.py`, `service.py`, `wo_sync.py`
+- [x] **B-05** · Cases module — `app/cases/states.py`, `service.py`, `wo_sync.py`
   - Deps: A-01, A-02 · Ref: ARCH §8.1, §8.2; PLAN §3.2
   - Accept: valid transitions only; audit row per transition + `case.transition` log; resolution code required on resolved/closed; `seed_cases` creates the 4 `CASE-WO-*`; `sync_work_order` idempotent; `ensure_auto_cases` top-3, one open case per DMA. **Deliver `seed_cases` early: A-10 depends on it.**
   - Check (human): `make test K=cases`: transitions, audit, resolution code, `seed_cases` = 4, idempotent `sync_work_order`
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_cases.py -q` → 4 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 181 passed, 1 deselected); T4 PASS (invalid transition, wrong role, missing resolution code rejected; re-replay adds no audit row). T3 SKIP by agent — `make`/Docker unavailable; owner approved. Functions accept `conn`, never commit, and use `clock.as_of(conn)`, so they join A's ingest transaction.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
 - [ ] **B-06** · Read routes — `app/routes/queue.py`, `dma.py`, `map.py`, `system.py` + header middleware
   - Deps: B-02, A-12 (or fixtures) · Ref: ARCH §10
   - Accept: `/api/v1/queue`, `/dma/{id}`, `/map` (**2 real polygons from `geom_json` + 6 `approx` centroid points**), `/system` served from memory; `X-Policy-Version` + `X-Snapshot-Version` on every response; clean error JSON
