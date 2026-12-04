@@ -254,11 +254,11 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): transition CASE-WO-8831 new→assigned as `coordinator` (ok), new→closed (409), acknowledge as `nrw_analyst` (403) via curl · open `audit.csv` and see actor + role
   - Review: T1 PASS (`python -m pytest tests/test_case_routes.py -q` → 3 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 199 passed, 1 deselected); T4 PASS (invalid state → 409, wrong role → 403, unknown case → 404). T3 SKIP by agent — live curl not run (Docker daemon stopped); owner approved.
   - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
-- [ ] **B-12** · Command page — `web/index.html`, `web/js/command.js`
+- [r] **B-12** · Command page — `web/index.html`, `web/js/command.js`
   - Deps: B-03, B-04, B-06 · Ref: DES §4, §5.1, §6
   - Accept: status strip with `as_of`; queue rows with 4-segment factor bars (hatched when degraded), pattern chips, confidence meter; unranked artifacts list; case card with sent to / owner / next step / status, disagreements, alternatives, "Human decides", EN/বাংলা/Banglish toggle (Banglish hidden when `null`); polling every 3s
   - Check (human): open `/` with `ENGINE_FIXTURE=b` and `=c` → compare against DES §4 + §6 (factor bars, hatching, chips, card rows, alert toggle, status strip)
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_command_ui.py -q` → 7 passed); T2 PASS (`python -m pytest -q --deselect tests/test_detect.py::test_detect_covers_every_pack_file` → 214 passed, 1 deselected); T3 PASS on a local uvicorn with `ENGINE_FIXTURE=c` in a browser: queue, hatched stale badges, review chips, case card, alert toggle render. T3 first found the page **blank** (Alpine started before `command.js` defined `commandApp`); fixed by loading the component script first, with a regression test. T4 PASS (no CDN links, no `auto_dispatch`). Map pane is a placeholder until B-14; the UI is restyled to the `frontend-ui` design in B-12b/B-14.
 
 ### P2 Complete (2:30–4:30)
 - [ ] **B-10** · Admin routes + token rules — `app/routes/admin.py`

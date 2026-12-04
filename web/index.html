@@ -8,54 +8,150 @@
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
-  <div x-data="{ actingAs: 'coordinator' }">
-    <header class="status-strip">
-      <strong>NEURAHACK · COMMAND</strong>
-      <label>Acting as
-        <select x-model="actingAs">
-          <option value="coordinator">Coordinator</option>
-          <option value="crew_lead">Crew lead</option>
-          <option value="nrw_analyst">NRW analyst</option>
-        </select>
-      </label>
-      <span class="mono">as_of 2025-12-01 18:00Z</span>
-      <span>Metrics · live</span>
-      <span>Pressure · degraded (2)</span>
-      <span>Roles 4/4</span>
-      <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
-    </header>
-    <main class="command">
-      <section class="pane" id="queue-pane">
-        <h2>Ranked queue</h2>
-        <p class="placeholder">Queue rows, factor bars and pattern chips are rendered by B-12.</p>
-        <div class="row">
-          <span class="mono">DMA-GUL-014</span>
-          <span class="chip loss">suspected loss</span>
-          <div class="factor-bar">
-            <i class="anomaly" style="width:35%"></i><i class="hydraulic" style="width:25%"></i>
-            <i class="reports" style="width:15%"></i><i style="width:25%"></i>
-          </div>
-        </div>
-      </section>
-      <section class="pane" id="map-pane">
-        <h2>Ward context</h2>
-        <div id="map"></div>
-        <p class="placeholder">Offline MapLibre style is wired by B-14.</p>
-      </section>
-      <section class="pane" id="case-pane">
-        <h2>Priority case</h2>
-        <p class="placeholder">Evidence, caveat, owner, status and case actions are rendered by B-12 / B-12b.</p>
-        <div class="row">
-          <span class="mono">DMA-GUL-014</span>
-          <span class="chip stale">needs verification</span>
-          <div class="bn">পরবর্তী নিরাপদ পদক্ষেপ: শব্দ শনাক্তকারী যন্ত্র দিয়ে যাচাই</div>
-        </div>
-      </section>
-    </main>
+<body x-data="commandApp()" x-init="init()">
+  <header class="status-strip">
+    <strong>NEURAHACK · COMMAND</strong>
+    <label>Acting as
+      <select x-model="actingAs">
+        <option value="coordinator">Coordinator</option>
+        <option value="crew_lead">Crew lead</option>
+        <option value="nrw_analyst">NRW analyst</option>
+      </select>
+      <input x-model="actorName" aria-label="actor name" size="10">
+    </label>
+    <span class="mono" x-text="'as_of ' + (snapshot ? snapshot.as_of : '—')"></span>
+    <span>Metrics · live</span>
+    <span class="hatch" x-show="degradedFeeds > 0" x-text="'Pressure · degraded (' + degradedFeeds + ')'"></span>
+    <span x-show="degradedFeeds === 0">Pressure · live</span>
+    <span>Reports · live</span>
+    <span x-text="'Roles ' + rolesOk + '/4'" x-bind:class="rolesOk < 4 ? 'hatch' : ''"></span>
+    <span class="mono" x-text="'policy ' + (snapshot ? snapshot.policy_version : '—')"></span>
+    <span class="mono">CREW <span x-text="crewSummary"></span></span>
+    <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
+  </header>
+
+  <div class="fallback-banner hatch" x-show="snapshot && snapshot.mode === 'fallback'">
+    Fallback ranking · manual review
   </div>
-  <script defer src="vendor/alpine.min.js"></script>
-  <script defer src="vendor/maplibre-gl.js"></script>
+
+  <main class="command">
+    <section class="pane" id="queue-pane">
+      <h2>Ranked queue</h2>
+      <template x-for="(item, index) in items" :key="item.dma_id">
+        <div class="row queue-row" x-bind:class="selectedDma === item.dma_id ? 'selected' : ''"
+             @click="select(item.dma_id)">
+          <span class="mono" x-text="String(index + 1).padStart(2, '0') + '  ' + item.dma_id"></span>
+          <span class="chip loss" x-show="item.pattern.includes('night_flow_uplift')">suspected loss</span>
+          <span class="chip review" x-show="item.pattern.includes('report_driven')">needs verification</span>
+          <span class="chip artifact" x-show="item.pattern.includes('billing_artifact')">data artifact</span>
+          <div class="factor-bar">
+            <template x-for="role in roles" :key="role">
+              <i x-bind:class="[role, factorHatched(role) ? 'hatched' : '']"
+                 x-bind:style="'width:' + factorWidth(role) + '%'"></i>
+            </template>
+          </div>
+          <div class="evidence-line" x-text="(item.evidence.nf_uplift_pct ? '+' + item.evidence.nf_uplift_pct + '% night flow · ' : '') + (item.evidence.reports_unique ? item.evidence.reports_unique + ' unique reports' : 'metrics only')"></div>
+          <span class="chip stale" x-show="item.evidence_frozen_at"
+                x-text="'stale since ' + (item.evidence_frozen_at || '').slice(11, 16)"></span>
+          <span class="chip review" x-show="item.review_required">review required</span>
+          <span class="confidence mono"
+                x-text="'confidence ' + item.confidence_label + ' ' + '▮'.repeat(segments(item)) + '▯'.repeat(3 - segments(item))"></span>
+        </div>
+      </template>
+      <h2>Unranked</h2>
+      <template x-for="item in unranked" :key="item.dma_id">
+        <div class="row muted" @click="select(item.dma_id)">
+          <span class="mono" x-text="item.dma_id"></span>
+          <span class="chip artifact">Billing artifact · not ranked</span>
+          <span class="placeholder" x-text="(item.alternatives || []).join(' · ')"></span>
+        </div>
+      </template>
+    </section>
+
+    <section class="pane" id="map-pane">
+      <h2>Ward context</h2>
+      <div id="map"></div>
+      <p class="placeholder">Map layers are wired by B-14.</p>
+    </section>
+
+    <section class="pane" id="case-pane">
+      <h2>Priority case</h2>
+      <template x-if="selected">
+        <div>
+          <div class="row">
+            <strong class="mono" x-text="selected.dma_id"></strong>
+            <span class="mono" x-text="'rank ' + (selected.rank || '—')"></span>
+            <div class="alert-tabs">
+              <button x-bind:class="alertLang === 'en' ? 'active' : ''" @click="alertLang = 'en'">EN</button>
+              <button x-bind:class="alertLang === 'bn' ? 'active' : ''" @click="alertLang = 'bn'">বাংলা</button>
+              <button x-show="selected.alert_banglish" x-bind:class="alertLang === 'banglish' ? 'active' : ''"
+                      @click="alertLang = 'banglish'">Banglish</button>
+            </div>
+            <p class="bn" x-text="alertText()"></p>
+          </div>
+          <div class="row"><strong>Pattern</strong>
+            <span class="chip" x-text="selected.pattern.join(' + ')"></span>
+          </div>
+          <div class="row"><strong>Evidence</strong>
+            <span class="mono" x-text="JSON.stringify(selected.evidence)"></span>
+          </div>
+          <div class="row"><strong>Impact</strong>
+            <span x-text="selected.factors.impact.score.toFixed(2)"></span>
+          </div>
+          <div class="row"><strong>Next step</strong> <span x-text="selected.next_step"></span></div>
+          <div class="row caveat" x-show="selected.caveats.length">
+            <strong>Caveat</strong> <span x-text="selected.caveats.join(' ')"></span>
+          </div>
+          <div class="row">
+            <div><strong>Sent to</strong> <span x-text="selectedCase ? selectedCase.assignee : '—'"></span></div>
+            <div><strong>Owner</strong> <span x-text="selectedCase ? selectedCase.owner : '—'"></span></div>
+            <div><strong>Status</strong> <span x-text="selectedCase ? selectedCase.state : 'no case'"></span></div>
+          </div>
+          <div class="row disagreement" x-show="selected.disagreements.length">
+            <strong>Disagreements</strong> <span x-text="selected.disagreements.join(' · ')"></span>
+          </div>
+          <div class="row" x-show="selected.alternatives.length">
+            <strong>Alternatives considered</strong>
+            <span x-text="selected.alternatives.join(' · ')"></span>
+          </div>
+          <div class="row"><strong>Human decides:</strong>
+            <span x-text="(selected.human_decides || []).join(' · ')"></span>
+          </div>
+          <div class="row actions">
+            <template x-for="action in actions()" :key="action.to">
+              <button class="primary" x-text="action.label" @click="act(action.to)"></button>
+            </template>
+            <template x-if="selectedCase && actions().length === 0">
+              <span class="placeholder" x-text="'switch to another role for the next action'"></span>
+            </template>
+            <select x-show="selectedCase && ['resolved','closed'].includes(selectedCase.state) === false"
+                    x-model="resolutionCode">
+              <template x-for="code in codes" :key="code">
+                <option x-bind:value="code" x-text="code"></option>
+              </template>
+            </select>
+            <input x-model="note" placeholder="note (optional)" size="14">
+          </div>
+          <p class="placeholder">Suggested only. A human assigns.</p>
+          <h2>Audit timeline</h2>
+          <template x-for="entry in audit" :key="entry.id">
+            <div class="row audit-row">
+              <span class="mono" x-text="entry.ts.slice(11, 16)"></span>
+              <span x-text="(entry.from_state || '—') + ' → ' + entry.to_state"></span>
+              <span x-text="entry.actor + ' (' + entry.actor_role + ')'"></span>
+              <span x-show="entry.resolution_code" x-text="entry.resolution_code"></span>
+            </div>
+          </template>
+          <a x-bind:href="'/api/v1/cases/' + (selectedCase ? selectedCase.case_id : '') + '/audit.csv'">Export CSV</a>
+        </div>
+      </template>
+    </section>
+  </main>
+
+  <div class="toast" x-show="toast" x-text="toast"></div>
+
   <script src="js/api.js"></script>
+  <script src="js/command.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
 </body>
 </html>
