@@ -207,3 +207,36 @@ def test_engine_logs_recompute_events(db):
     events = [getattr(r, "event", "") for r in sink]
     assert [e for e in events if e.startswith("recompute")] == ["recompute.started", "recompute.finished"]
     assert events.index("recompute.finished") == len(events) - 1 and "fusion.rule_fired" in events
+
+
+def test_engine_fills_the_three_alerts_on_every_item(db):
+    """A-20: the engine fills alert_en / alert_bn / alert_banglish for every ranked item."""
+    snap = engine.recompute("test", conn=db, as_of=AS_OF, disabled=set(), roles={})
+    for a in [*snap.items, *snap.unranked]:
+        assert a.alert_en.strip(), f"{a.dma_id} has no alert_en"
+        assert a.alert_bn.strip(), f"{a.dma_id} has no alert_bn"
+        assert a.alert_banglish and a.alert_banglish.strip(), f"{a.dma_id} has no alert_banglish"
+        assert a.dma_id in a.alert_en
+
+
+def test_engine_alerts_are_safe_and_traceable(db):
+    """A-20: no banned wording; every number in an alert comes from the assessment.
+
+    The alert header ("DMA-GUL-014 (Gulshan):") carries the name, which may itself contain
+    digits ("Dhanmondi Rd 27 West") — those are not readings, so the header is stripped first.
+    """
+    import re
+
+    banned = ("confirmed leak", "theft", "illegal", "fraud", "culprit")
+    num_re = re.compile(r"(?<![A-Za-z0-9_\-.])\d+(?:\.\d+)?(?![A-Za-z0-9_\-])")
+    snap = engine.recompute("test", conn=db, as_of=AS_OF, disabled=set(), roles={})
+    for a in [*snap.items, *snap.unranked]:
+        low = a.alert_en.lower()
+        for word in banned:
+            assert word not in low, f"{a.dma_id}: banned word {word!r}"
+        known = {float(v) for v in a.evidence.values() if isinstance(v, (int, float))}
+        known |= {float(a.confidence), float(a.priority)}
+        body = a.alert_en.split(":", 1)[-1]  # drop the "DMA-ID (name):" header
+        for m in num_re.finditer(body):
+            token = m.group(0)
+            assert float(token) in known, f"{a.dma_id}: unexplained number {token!r}"
