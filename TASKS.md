@@ -59,7 +59,7 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Accept: all tables from ARCH §9 (incl. `system_state`, `case`, `case_audit`), WAL + `foreign_keys` + `busy_timeout`; schema applies twice without error
   - Check (human): `make test K=schema` (schema applies twice, all ARCH §9 tables exist) · skim `schema.sql` against ARCH §9
   - Review: —
-- [ ] **A-02** · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
+- [~] **A-02** · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
   - Deps: — · Ref: ARCH §6.1, §6.7, §8, §10; PLAN §3.3
   - Accept: every model in PLAN §3.3 with the ARCH field names; `FusedAssessment` has no `auto_dispatch` field; imports cleanly
   - Check (human): read `contracts.py` next to PLAN §3.3: no `auto_dispatch`, `alert_banglish` is Optional, `IngestResult` has `unchanged` · `make test K=contracts`
