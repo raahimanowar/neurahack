@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app import config, state
 from app.clock import as_of
@@ -35,10 +38,12 @@ def system_status() -> dict:
             )
             for row in own.execute("SELECT * FROM sensor_feed ORDER BY sensor_id").fetchall()
         ]
+        items = snapshot.items if snapshot else []
         crews = [
             CrewCapacity(
                 crew_id=row["crew_id"], crew_type=row["crew_type"],
                 status=row["status"], max_jobs_per_shift=row["max_jobs_per_shift"],
+                suggested_jobs=sum(1 for item in items if item.suggested_crew == row["crew_id"]),
             )
             for row in own.execute("SELECT * FROM crew ORDER BY crew_id").fetchall()
         ]
@@ -58,3 +63,21 @@ def system_status() -> dict:
         admin_token=config.admin_token_state(),
     )
     return status.model_dump(mode="json")
+
+
+def loadtest_path() -> Path:
+    """Where `loadtest/run.py` writes its summary (env LOADTEST_RESULTS overrides)."""
+    default = Path(__file__).resolve().parents[2] / "loadtest" / "results" / "results.json"
+    return Path(os.getenv("LOADTEST_RESULTS", str(default)))
+
+
+@router.get("/system/loadtest")
+def loadtest_summary() -> dict:
+    """Latest load-test summary for the Ops page (DESIGN.md §5.3); read-only."""
+    path = loadtest_path()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="no load-test results yet: run make loadtest")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail="load-test results are unreadable") from exc

@@ -29,7 +29,7 @@ def test_status_strip_shows_as_of_roles_and_fallback_banner():
 
 
 def test_queue_rows_show_factor_bars_and_confidence():
-    for marker in ("factor-bar", "factorWidth(", "factorHatched(", "review required",
+    for marker in ("factor-bar", "factorWidth(", "factorClass(", "review required",
                    "confidence ", "unranked", "Billing artifact · not ranked"):
         assert marker in INDEX
 
@@ -60,4 +60,34 @@ def test_command_page_is_served():
 
 def test_component_script_loads_before_alpine():
     """Alpine evaluates x-data on start, so commandApp must already exist."""
-    assert INDEX.index("js/command.js") < INDEX.index("vendor/alpine.min.js")
+    for script in ("js/api.js", "js/shell.js", "js/map.js", "js/command.js"):
+        assert INDEX.index(script) < INDEX.index("vendor/alpine.min.js"), script
+
+
+def test_alpine_init_is_not_called_twice():
+    """Alpine v3 calls init() itself; x-init="init()" would double the polling and the map."""
+    assert 'x-init="init()"' not in INDEX
+
+
+def test_factor_bars_use_each_rows_own_factors():
+    assert "factorWidth(item, role)" in INDEX and "factorClass(item, role)" in INDEX
+    assert '" na"' in SCRIPT and '" hatched"' in SCRIPT
+
+
+def test_role_codes_follow_the_state_machine():
+    from app.cases.states import ROLE_CODES
+
+    for role, codes in ROLE_CODES.items():
+        if role == "system":
+            continue
+        for code in codes:
+            assert code in SCRIPT.split(role + ":", 1)[1].split("]", 1)[0], (role, code)
+
+
+def test_patterns_map_to_safe_words_only():
+    shell = (ROOT / "web" / "js" / "shell.js").read_text(encoding="utf-8")
+    for word in ("Suspected loss", "Needs verification", "Billing artifact", "Demand surge"):
+        assert word in shell
+    lowered = (shell + SCRIPT + INDEX).lower()
+    for banned in ("confirmed leak", "theft", "illegal", "fraud", "culprit"):
+        assert banned not in lowered

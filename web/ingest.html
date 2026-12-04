@@ -8,30 +8,117 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <div x-data="{ detected: '' }">
-    <header class="status-strip">
-      <strong>NEURAHACK · INGEST</strong>
+<div class="app" x-data="ingestApp()" x-cloak>
+  <header class="strip">
+    <span class="pill">Acting as
+      <select x-model="actingAs" @change="setActing($event.target.value)" aria-label="acting as role">
+        <template x-for="r in actorRoles" :key="r.id"><option :value="r.id" x-text="r.label"></option></template>
+      </select>
+      <input x-model="actorName" @change="saveName()" aria-label="actor name">
+    </span>
+    <span class="pill"><span class="mono" x-text="'as_of ' + asOf"></span></span>
+    <span class="pill" :class="degradedFeeds.length ? 'hatch' : ''">Pressure · <b x-text="degradedFeeds.length ? 'degraded (' + degradedFeeds.length + ')' : 'live'"></b></span>
+    <span class="pill" :class="rolesUp < 4 ? 'hatch' : ''">Roles <b x-text="rolesUp + '/4'"></b></span>
+    <span class="pill mono" x-text="'policy ' + policy"></span>
+    <span class="pill hatch" x-show="fallback">fallback</span>
+    <span class="pill hatch" x-show="offline">server unreachable</span>
+    <nav class="tabs">
       <a href="/">Command</a>
-      <span class="bn">বেড়িবাঁধ · পরবর্তী</span>
-    </header>
-    <main class="pane">
-      <h2>Load data</h2>
-      <div class="drop-zone">Drop CSV or JSON · <span x-text="detected || 'detected: —'"></span></div>
-      <p>
-        <button class="primary">Load sample data</button>
-        <button>Replay A</button><button>Replay B</button><button>Replay C</button>
-        <button>Replay D</button><button>Replay E</button>
-      </p>
-      <h2>Last upload</h2>
-      <table>
-        <thead><tr><th>row</th><th>field</th><th>reason</th></tr></thead>
-        <tbody><tr><td class="mono">—</td><td class="mono">—</td><td class="placeholder">Rejects appear here (B-13).</td></tr></tbody>
-      </table>
-      <h2>Ingest log</h2>
-      <p class="placeholder mono">Ingest events appear here (B-13).</p>
-    </main>
+      <a href="/ingest.html" class="active">Ingest</a>
+      <a href="/ops.html">Ops</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <h1>Ingest &amp; scenarios</h1>
+    <p class="lead">Every upload and replay goes through the same validated ingest path. Rejected rows never enter the data; re-applying the same data shows <span class="mono">unchanged</span>, not rejects.</p>
+
+    <div class="grid2">
+      <section class="panel">
+        <div class="card-head">Upload <small>.csv or .json · ≤ 5 MB · type detected from headers/keys</small></div>
+        <div class="card-pad">
+          <label class="drop" :class="over ? 'over' : ''"
+                 @dragover.prevent="over = true" @dragleave.prevent="over = false" @drop.prevent="drop($event)">
+            <span x-text="busy === 'upload' ? 'Uploading…' : 'Drop CSV or JSON here, or click to choose'"></span>
+            <small>Sample data is loaded at startup; reset to the seeded baseline from Ops.</small>
+            <input type="file" accept=".csv,.json" @change="pick($event)">
+          </label>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="card-head">Scenario replay <small>additive and idempotent · moves the clock forward only</small></div>
+        <div class="card-pad replay-grid">
+          <template x-for="s in scenarios" :key="s.id">
+            <button class="btn" :disabled="busy !== ''" @click="replay(s)">
+              <b x-text="busy === s.id ? s.title + ' …' : s.title"></b>
+              <span x-text="s.text + (clockNote[s.id] ? ' · ' + clockNote[s.id] : '')"></span>
+            </button>
+          </template>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel mb">
+      <div class="card-head">Last upload</div>
+      <div class="card-pad">
+        <template x-if="!last"><div class="muted">Nothing uploaded in this session yet.</div></template>
+        <template x-if="last">
+          <div>
+            <div class="counts">
+              <span class="mono" x-text="last.file"></span>
+              <span class="chip" x-text="'detected: ' + (last.entity || 'unknown')"></span>
+              <span class="chip resolved" x-text="last.accepted + ' accepted'"></span>
+              <span class="chip" x-text="last.unchanged + ' unchanged'"></span>
+              <span class="chip" :class="last.rejected ? 'stale hatch' : ''" x-text="last.rejected + ' rejected'"></span>
+            </div>
+            <div class="box warn" x-show="last.error"><b>Error</b> · <span x-text="last.error"></span></div>
+            <table x-show="last.rejects && last.rejects.length">
+              <thead><tr><th style="width:60px">row</th><th style="width:220px">field</th><th style="width:260px">reason code</th><th>message</th></tr></thead>
+              <tbody>
+                <template x-for="r in last.rejects" :key="r.row_no + r.reason">
+                  <tr class="reject"><td class="mono" x-text="r.row_no"></td><td class="mono" x-text="r.field || '—'"></td>
+                    <td class="mono" x-text="r.reason"></td><td x-text="r.message"></td></tr>
+                </template>
+              </tbody>
+            </table>
+            <template x-if="last.warnings && last.warnings.length">
+              <div style="margin-top:10px"><span class="muted">Warnings</span>
+                <ul class="warnings"><template x-for="w in last.warnings" :key="w"><li x-text="w"></li></template></ul>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="card-head">Ingest log <small>newest first · same events go to the backend JSON logs</small></div>
+      <div class="log">
+        <template x-for="run in runs.slice(0, 40)" :key="run.id">
+          <div>
+            <span class="mono" x-text="day(run.finished_at || run.started_at) + ' ' + hhmm(run.finished_at || run.started_at) + 'Z'"></span>
+            <span class="mono" x-text="run.source"></span>
+            <span class="mono" x-text="run.file + ' · ' + (run.entity || '?')"></span>
+            <span><span x-text="run.accepted + ' accepted · ' + run.unchanged + ' unchanged · '"></span>
+              <span :class="run.rejected || run.error ? 'warn' : 'ok'" x-text="runStatus(run)"></span></span>
+          </div>
+        </template>
+        <div x-show="!runs.length"><span class="muted">No ingest runs yet.</span></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toasts">
+    <template x-for="t in toasts" :key="t.id">
+      <div class="toast" :class="t.kind === 'warn' ? 'warn' : ''"><span><span x-text="t.message"></span><a x-show="t.link" :href="t.link ? t.link.href : '#'" x-text="t.link ? t.link.text : ''"></a></span><button @click="dismiss(t.id)" aria-label="dismiss">×</button></div>
+    </template>
   </div>
-  <script defer src="vendor/alpine.min.js"></script>
-  <script src="js/api.js"></script>
+  <span class="bn" aria-hidden="true" style="position:fixed;left:-9999px">বেড়িবাঁধ</span>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/shell.js"></script>
+<script src="js/ingest.js"></script>
+<script defer src="vendor/alpine.min.js"></script>
 </body>
 </html>
