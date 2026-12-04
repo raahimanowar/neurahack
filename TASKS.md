@@ -194,7 +194,7 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 ## Track B · Platform and Experience (`raahimanowar`)
 
 ### P0 Setup (0:00–0:45)
-- [ ] **B-01** · Repo skeleton + Docker — `Dockerfile`, `docker-compose.yml`, `Makefile`, `requirements.txt`, `.env.example`, `.gitignore`, `.gitattributes`, `.dockerignore`
+- [~] **B-01** · Repo skeleton + Docker — `Dockerfile`, `docker-compose.yml`, `Makefile`, `requirements.txt`, `.env.example`, `.gitignore`, `.gitattributes`, `.dockerignore`
   - Deps: — · Ref: ARCH §14
   - Accept: `make up` builds; container runs as non-root; Data_Pack mounted `:ro`; `make env` generates tokens (openssl → python → urandom chain); `make test K=<pattern>` filter; LF enforced
   - Check (human): fresh clone → `make up` → `docker compose ps` healthy · `docker compose exec app id` is not root · `git status` shows no `.env` · `make test K=x` filter works
