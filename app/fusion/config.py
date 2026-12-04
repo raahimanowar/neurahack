@@ -58,6 +58,12 @@ TEMPORAL_C_BASE_SHORT = 0.6    # fewer than TEMPORAL_MIN_BASELINE baseline rows
 TEMPORAL_MIN_BASELINE = 7
 FLAG_QUALITY = {"ok": 1.0, "estimated": 0.7, "interpolated": 0.8, "stale": 0.5, "billing_batch": 1.0}
 QUALITY_MIN = 0.1              # q clamped to [0.1, 1]
+MAD_FLOOR_FRAC = 0.005         # robust sigma never below 0.5 % of the median (flat baselines)
+CUSUM_K = 0.5                  # one-sided upper CUSUM on standardized night flow: slack (in sigmas)
+CUSUM_H = 4.0                  # alarm threshold (in sigmas); onset = start of the run that crosses it
+IFOREST_TREES = 50             # IsolationForest on [nf_z, loss_z, cons_z, inflow_z] per DMA (evidence only)
+IFOREST_SEED = 42
+IFOREST_MIN_ROWS = 14          # skip the forest when the baseline is shorter
 
 # ---------------------------------------------------------------- R2 hydraulic (§6.3)
 HYDRAULIC_MIX = {"pressure": 0.6, "wo": 0.4}
