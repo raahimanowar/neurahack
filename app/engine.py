@@ -64,8 +64,13 @@ def dma_detail(dma_id: str) -> DmaDetail | None:
 
 def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: datetime | None = None,
               disabled: set[str] | frozenset[str] | None = None,
-              roles: dict[str, Callable] | None = None) -> QueueSnapshot:
-    """Rebuild the queue at the simulated time and publish it (thread-safe)."""
+              roles: dict[str, Callable] | None = None,
+              include_holdout: bool = False) -> QueueSnapshot:
+    """Rebuild the queue at the simulated time and publish it (thread-safe).
+
+    ``include_holdout`` is for the offline self-test only (ARCH §16.2); production never
+    lets a ``source='holdout'`` row into the observation model.
+    """
     global _current, _details
     with _lock:
         t0 = time.perf_counter()
@@ -79,7 +84,7 @@ def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: dat
             roles = roles if roles is not None else _registry()
             log.info(f"recompute started ({reason}) at as_of {_iso(as_of)}",
                      extra={"event": "recompute.started", "as_of": _iso(as_of)})
-            view = build_view(conn, as_of)
+            view = build_view(conn, as_of, include_holdout=include_holdout)
             outputs, role_state, versions = _run_roles(view, roles, disabled)
             fallback_why = ("intelligence layer disabled by admin toggle" if "intel" in disabled
                             else "every role is unavailable" if all(v == "unavailable" for v in role_state.values())
