@@ -2,6 +2,7 @@
 
 > One-stop reference for the team. Source: `NeuraHack_2026___AI_Hackathon_Problem_Statement.pdf` + `Data_Pack/Data_Pack/` (in this repo).
 > Data path in this repo: **`Data_Pack/Data_Pack/`** (note the double folder).
+> Companion docs: [`ARCHITECTURE.md`](ARCHITECTURE.md) (final v1 stack + Docker) · [`DESIGN.md`](DESIGN.md) (dark-only UI).
 
 ---
 
@@ -48,9 +49,9 @@
 | Fallback ranker | If the model/role service is down → rule-based ranker + `review_required` + banner |
 | Human review, no auto-dispatch | Low confidence → review queue; system only *recommends*, humans assign |
 | Safe wording | "suspected loss", "needs verification", "unusual pattern". Never "theft" or "confirmed leak". |
-| Reproducible launch | `docker compose up` (or k8s manifests) + README prerequisites + data load + health check |
-| Health, logs, metrics | `/health`, `/metrics` (Prometheus), structured logs for ingest, fusion and case events |
-| Latency & errors | Load test (k6/locust/hey) on e.g. `GET /api/queue`: p50/p95/p99 + error rate at N concurrency, saved report |
+| Reproducible launch | `docker compose up` + README prerequisites + data load + health check |
+| Health, logs, metrics | `/health`, `/metrics` (prometheus-client), structured logs for ingest, fusion and case events |
+| Latency & errors | Load test (httpx + asyncio script, 10/20/50 concurrency) on `GET /api/v1/queue`: p50/p95/p99 + error rate at N concurrency, saved report |
 | Docs | Architecture diagram, data flow, assumptions, limitations, setup, data note, responsible-design note |
 
 ---
@@ -438,13 +439,15 @@ Plain logs meet the minimum. **CI/CD and Prometheus/Grafana are recommended** (b
 
 ---
 
-## 17. Suggested Architecture (CPU-friendly, demo-oriented)
+## 17. Architecture (final v1, details in ARCHITECTURE.md)
+
+**Stack:** Python 3.12 + FastAPI (1 container) · numpy/pandas/scikit-learn · jsonschema · SQLite (WAL) · static HTML/CSS/JS + Alpine.js + MapLibre (vendored, offline) · prometheus-client + JSON logs (Prometheus/Grafana optional) · httpx load test · pytest · Docker Compose.
 
 ```
 Data_Pack CSV/JSON ──► Ingest (schema validation, normalization, reject+log, replay CLI/API)
                               │
                               ▼
-                        Store (Postgres/SQLite) + generated baseline (labelled)
+                        Store (SQLite) + generated baseline (labelled)
                               │
         ┌──────────────┬──────┴───────┬────────────────┐
         ▼              ▼              ▼                ▼
@@ -464,9 +467,9 @@ Data_Pack CSV/JSON ──► Ingest (schema validation, normalization, reject+lo
                 ┌─────────────┴─────────────┐
                 ▼                           ▼
      Operator UI (queue, map,         Observability (logs,
-     case card EN/BN, workflow)       Prometheus/Grafana)
+     case card EN/BN, workflow)       /metrics, opt. Grafana)
                                             ▲
-                                Load test (k6/locust) ─┘
+                                Load test (httpx) ─┘
 ```
 
 **Risk patterns to support (≥2 required):** `night_flow_uplift` / `apparent_loss_widening` (physical loss), `billing_artifact`, `demand_surge`, `report_cluster` (report-driven), `pressure_stress`, `multi_cause`.

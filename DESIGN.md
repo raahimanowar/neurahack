@@ -20,7 +20,7 @@ Requirements come from [`CONTEXT.md`](CONTEXT.md). Every design choice here exis
 
 ## 2. Colour tokens (dark only)
 
-Copy these into `globals.css` / the Tailwind theme.
+Copy these into `web/css/tokens.css` (plain CSS variables, no framework).
 
 ```css
 :root {
@@ -102,7 +102,9 @@ Copy these into `globals.css` / the Tailwind theme.
 | **Case card** (right, 400px) | Header: DMA id + EN/বাংলা toggle. Rows: Pattern · Evidence · Impact · Next step · **Caveat** (in `--stale`) · Owner · Status. Buttons: Assign · Acknowledge · Escalate · Close. Footnote: "Suggested only. A human assigns." |
 | **Audit timeline** | Vertical list under the card: `20:15  open → closed  crew_lead_night  leak_repaired`. Closed entries use a `--resolved` dot. |
 | **Signal disagreement** | A small block in the card: "Reports ↑ · metrics flat → verification first" with `--review` left rule. |
-| **Map** | MapLibre + **CARTO Dark Matter**. DMA fill by rank band (loss at 20/40/60% opacity), hatch for degraded, centroid circles labelled `approx` for the 6 DMAs without polygons. |
+| **Map** | MapLibre with **no basemap tiles** (offline-safe): `--bg` background layer + DMA layers only. DMA fill by rank band (loss at 20/40/60% opacity), hatch for degraded, centroid circles labelled `approx` for the 6 DMAs without polygons, labels in mono. |
+| **Sparkline** | Inline SVG polyline (night flow 28d), with a dashed baseline line and a dot on the latest point. Generated rows in `--text-3`, real rows in `--text`. No chart library. |
+| **Icons** | Inline SVG (stroke 1.5px, 16px, `currentColor`). Keep a small set: alert, clock, users, upload, refresh, check, x. |
 | **Toast** | Bottom-right, `--surface-2`, auto-hide after 4s. Used for "Rank refreshed", "Case assigned". |
 
 ---
@@ -143,9 +145,14 @@ Copy these into `globals.css` / the Tailwind theme.
 - The same events go to backend logs (observability evidence).
 
 ### 5.3 Ops (resilience + observability demo)
-- Health cards per service (API, ingest, each role, DB).
-- Failure toggles: `Disable hydraulic role`, `Disable model → fallback ranker`, `Simulate DB read-only`.
-- Latest load-test summary (p50 / p95 / p99, error %) and a link to the report.
+- Health cards from `/health` + `/api/v1/system`: API, DB, ingest (last run), each role (R1–R4), queue mode, policy/model versions, feed status per DMA.
+- Failure toggles (call `/api/v1/admin/*` with the admin token entered once per session):
+  - `Disable role…` (per role)
+  - `Disable intelligence → fallback ranker`
+  - `Simulate DB read-only` (stretch)
+  - `Restore all`
+  - `Reset to baseline`
+- Latest load-test summary (p50 / p95 / p99, RPS, error % per concurrency level) from `loadtest/results`, plus a link to Grafana if the `observe` profile is running.
 
 ---
 
@@ -161,12 +168,18 @@ Copy these into `globals.css` / the Tailwind theme.
 
 ---
 
-## 7. Stack suggestion
+## 7. Frontend stack (final v1)
 
-- **Next.js / React + Tailwind + shadcn/ui** (set dark tokens above, no theme toggle in v1)
-- **MapLibre GL** + CARTO Dark Matter basemap
-- **Recharts** for small sparklines (night flow vs baseline) in the case card
-- **lucide-react** icons, 16px, `--text-2`
+- **Static HTML/CSS/JS**, served by FastAPI `StaticFiles`. No npm, no build step. Edit, then refresh.
+- **Alpine.js** for reactivity (`x-data`, `x-for`, `x-show`, `@click`). Each page has its own store in `web/js/<page>.js`. `web/js/api.js` wraps `fetch` and polls `/api/v1/queue` every 3s.
+- **MapLibre GL**, without basemap tiles.
+- **Inline SVG** for sparklines, factor bars and icons.
+- **Plain CSS**: `web/css/tokens.css` (tokens above) + `web/css/app.css` (layout, components). Grid layout for the 3-column Command page.
+- **Everything is vendored** in `web/vendor/`, so the demo works with no internet:
+  - `alpine.min.js`
+  - `maplibre-gl.js` + `.css`
+  - `fonts/` — Inter, JetBrains Mono and Noto Sans Bengali (woff2, `@font-face` in `tokens.css`)
+- **Files:** `index.html` (Command), `ingest.html` (Ingest / Upload), `ops.html` (Ops). Use a shared header partial copied into each page, since there's no templating.
 
 ## 8. Out of scope for v1
-Light mode, theming, animations beyond 150ms fades, mobile layout (desktop 1280+ only).
+Light mode, theming, basemap tiles, animations beyond 150ms fades, mobile layout (desktop 1280+ only), frontend frameworks or build tools.
