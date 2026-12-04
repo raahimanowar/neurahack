@@ -32,16 +32,16 @@ The Ops page shows the same numbers from `GET /api/v1/system/loadtest`.
 ## Results
 
 <!-- results:start -->
-Run at 2026-12-04T07:33:01Z against `http://app:8000`, 30 s per level, python 3.12.16 · httpx 0.27.2 · closed-loop workers.
+Run at 2026-12-04T10:29:54Z against `http://app:8000`, 30 s per level, python 3.12.16 · httpx 0.27.2 · closed-loop workers.
 
 | Run | Concurrency | Requests | RPS | p50 ms | p95 ms | p99 ms | Errors % | p95 < 300 ms |
 |-----|------------:|---------:|----:|-------:|-------:|-------:|---------:|:------------:|
-| normal | 10 | 28588 | 952.8 | 8.0 | 11.8 | 19.8 | 0.0 | yes |
-| normal | 20 | 19612 | 653.3 | 19.1 | 93.0 | 157.3 | 0.0 | yes |
-| normal | 50 | 15838 | 525.0 | 65.6 | 267.7 | 505.6 | 0.0 | yes |
-| fallback | 10 | 28078 | 935.8 | 8.1 | 12.3 | 25.1 | 0.0 | yes |
-| fallback | 20 | 20141 | 671.0 | 19.7 | 89.8 | 140.2 | 0.0 | yes |
-| fallback | 50 | 15129 | 502.9 | 68.4 | 289.6 | 489.4 | 0.0 | yes |
+| normal | 10 | 44982 | 1499.2 | 5.0 | 5.6 | 6.5 | 0.0 | yes |
+| normal | 20 | 31985 | 1065.7 | 12.2 | 56.5 | 91.5 | 0.0 | yes |
+| normal | 50 | 24680 | 821.7 | 41.6 | 171.0 | 324.7 | 0.0 | yes |
+| fallback | 10 | 43033 | 1434.2 | 4.9 | 6.0 | 23.3 | 0.0 | yes |
+| fallback | 20 | 30656 | 1021.5 | 12.3 | 58.4 | 94.0 | 0.0 | yes |
+| fallback | 50 | 21325 | 709.9 | 48.1 | 202.6 | 361.7 | 0.0 | yes |
 <!-- results:end -->
 
 ## Reading the numbers

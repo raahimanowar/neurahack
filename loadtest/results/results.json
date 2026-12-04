@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-04T07:33:01Z",
+  "generated_at": "2026-12-04T10:29:54Z",
   "base": "http://app:8000",
   "duration_s": 30.0,
   "mix": "90% GET /api/v1/queue \u00b7 10% GET /api/v1/dma/{id}",
@@ -9,72 +9,72 @@
   "levels": [
     {
       "concurrency": 10,
-      "requests": 28588,
+      "requests": 44982,
       "errors": 0,
       "error_pct": 0.0,
-      "rps": 952.8,
-      "p50_ms": 8.0,
-      "p95_ms": 11.8,
-      "p99_ms": 19.8,
-      "max_ms": 6424.8
+      "rps": 1499.2,
+      "p50_ms": 5.0,
+      "p95_ms": 5.6,
+      "p99_ms": 6.5,
+      "max_ms": 4999.7
     },
     {
       "concurrency": 20,
-      "requests": 19612,
+      "requests": 31985,
       "errors": 0,
       "error_pct": 0.0,
-      "rps": 653.3,
-      "p50_ms": 19.1,
-      "p95_ms": 93.0,
-      "p99_ms": 157.3,
-      "max_ms": 360.8
+      "rps": 1065.7,
+      "p50_ms": 12.2,
+      "p95_ms": 56.5,
+      "p99_ms": 91.5,
+      "max_ms": 256.6
     },
     {
       "concurrency": 50,
-      "requests": 15838,
+      "requests": 24680,
       "errors": 0,
       "error_pct": 0.0,
-      "rps": 525.0,
-      "p50_ms": 65.6,
-      "p95_ms": 267.7,
-      "p99_ms": 505.6,
-      "max_ms": 1493.1
+      "rps": 821.7,
+      "p50_ms": 41.6,
+      "p95_ms": 171.0,
+      "p99_ms": 324.7,
+      "max_ms": 1322.5
     }
   ],
   "fallback": {
     "levels": [
       {
         "concurrency": 10,
-        "requests": 28078,
+        "requests": 43033,
         "errors": 0,
         "error_pct": 0.0,
-        "rps": 935.8,
-        "p50_ms": 8.1,
-        "p95_ms": 12.3,
-        "p99_ms": 25.1,
-        "max_ms": 7555.0
+        "rps": 1434.2,
+        "p50_ms": 4.9,
+        "p95_ms": 6.0,
+        "p99_ms": 23.3,
+        "max_ms": 4999.1
       },
       {
         "concurrency": 20,
-        "requests": 20141,
+        "requests": 30656,
         "errors": 0,
         "error_pct": 0.0,
-        "rps": 671.0,
-        "p50_ms": 19.7,
-        "p95_ms": 89.8,
-        "p99_ms": 140.2,
-        "max_ms": 312.7
+        "rps": 1021.5,
+        "p50_ms": 12.3,
+        "p95_ms": 58.4,
+        "p99_ms": 94.0,
+        "max_ms": 255.2
       },
       {
         "concurrency": 50,
-        "requests": 15129,
+        "requests": 21325,
         "errors": 0,
         "error_pct": 0.0,
-        "rps": 502.9,
-        "p50_ms": 68.4,
-        "p95_ms": 289.6,
-        "p99_ms": 489.4,
-        "max_ms": 1409.0
+        "rps": 709.9,
+        "p50_ms": 48.1,
+        "p95_ms": 202.6,
+        "p99_ms": 361.7,
+        "max_ms": 2436.0
       }
     ]
   }
