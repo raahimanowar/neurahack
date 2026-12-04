@@ -68,6 +68,24 @@ def detail(dma_id: str) -> DmaDetail | None:
     return engine.dma_detail(dma_id) if engine is not None else None
 
 
+_json_cache: dict[str, tuple[object, bytes]] = {}
+
+
+def as_json(key: str, model) -> bytes:
+    """JSON bytes of an immutable snapshot/detail object, serialised once per object.
+
+    The snapshot is replaced (never mutated) on recompute, so object identity is the
+    cache key: the hot read path (`/queue`, `/dma/{id}`, ARCHITECTURE.md §13) then
+    costs a dict lookup instead of a full model dump per request.
+    """
+    cached = _json_cache.get(key)
+    if cached is not None and cached[0] is model:
+        return cached[1]
+    data = model.model_dump_json().encode("utf-8")
+    _json_cache[key] = (model, data)
+    return data
+
+
 def recompute(reason: str, conn: sqlite3.Connection | None = None) -> QueueSnapshot | None:
     """Rebuild the snapshot and open top-3 auto-cases; never raises.
 

@@ -75,3 +75,49 @@ def test_audit_json_and_csv_include_actor_role(tmp_db):
     assert csv_response.status_code == 200
     assert "actor_role" in csv_response.text
     assert "R. Ahmed" in csv_response.text
+
+
+def test_full_role_flow_writes_one_audit_row_per_step(tmp_db):
+    """DEMO flow: coordinator assigns, crew lead acknowledges/starts/resolves, coordinator closes."""
+    _seed(tmp_db)
+    client = TestClient(app)
+    steps = [
+        ("assigned", "R. Ahmed", "coordinator", None),
+        ("acknowledged", "S. Karim", "crew_lead", None),
+        ("in_progress", "S. Karim", "crew_lead", None),
+        ("resolved", "S. Karim", "crew_lead", "leak_repaired"),
+        ("closed", "R. Ahmed", "coordinator", "leak_repaired"),
+    ]
+    for to, actor, role, code in steps:
+        body = {"to": to, "actor": actor, "actor_role": role, "resolution_code": code}
+        if to == "assigned":
+            body["assignee"] = "CREW-N1"
+        response = client.post("/api/v1/cases/CASE-WO-8831/transition", json=body)
+        assert response.status_code == 200, (to, response.json())
+    audit = client.get("/api/v1/cases/CASE-WO-8831/audit").json()
+    assert [row["to_state"] for row in audit][1:] == [s[0] for s in steps]
+    assert [row["actor_role"] for row in audit][1:] == [s[2] for s in steps]
+    case = client.get("/api/v1/cases/CASE-WO-8831").json()
+    assert case["state"] == "closed" and case["owner"] == "control_room" and case["assignee"] == "CREW-N1"
+    # a closed case accepts nothing more, and no audit row is added by a refused call
+    assert client.post("/api/v1/cases/CASE-WO-8831/transition", json={
+        "to": "escalated", "actor": "R. Ahmed", "actor_role": "coordinator"}).status_code == 409
+    assert len(client.get("/api/v1/cases/CASE-WO-8831/audit").json()) == len(audit)
+
+
+def test_unknown_fields_and_auto_dispatch_are_refused(tmp_db):
+    """Crew assignment is a human action: there is no auto_dispatch field anywhere."""
+    _seed(tmp_db)
+    client = TestClient(app)
+    response = client.post("/api/v1/cases/CASE-WO-8831/transition", json={
+        "to": "assigned", "actor": "x", "actor_role": "coordinator", "auto_dispatch": True})
+    assert response.status_code == 422
+    import re
+    from pathlib import Path
+
+    field = re.compile(r"""auto_dispatch\s*[:=]|["']auto_dispatch["']|auto_dispatch\s+(BOOLEAN|INTEGER|TEXT)""")
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("app", "web"):
+        for path in (root / folder).rglob("*"):
+            if path.suffix in {".py", ".js", ".html", ".sql"}:
+                assert not field.search(path.read_text(encoding="utf-8")), path

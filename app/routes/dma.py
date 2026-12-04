@@ -9,6 +9,8 @@ built from the DMA master row.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 
 from app import runtime
 from app.cases.service import case_summary
@@ -19,11 +21,12 @@ router = APIRouter()
 
 
 @router.get("/dma/{dma_id}")
-def dma_detail(dma_id: str) -> dict:
+async def dma_detail(dma_id: str) -> Response:
     precomputed = runtime.detail(dma_id)
     if precomputed is not None:
-        return precomputed.model_dump(mode="json")
-    return _stub(dma_id).model_dump(mode="json")
+        return Response(content=runtime.as_json("dma:" + dma_id, precomputed), media_type="application/json")
+    stub = await run_in_threadpool(_stub, dma_id)  # early merges only: reads the DB
+    return Response(content=stub.model_dump_json(), media_type="application/json")
 
 
 def _stub(dma_id: str) -> DmaDetail:

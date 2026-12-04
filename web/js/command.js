@@ -135,7 +135,7 @@
         var e = (item && item.evidence) || {};
         var parts = [];
         if (e.nf_uplift_pct !== undefined && e.nf_uplift_pct !== null) parts.push(this.signed(e.nf_uplift_pct) + "% night flow");
-        if (e.excess_loss_kl) parts.push(this.num(e.excess_loss_kl, 0) + " kL excess loss");
+        if (e.excess_loss_kl >= 0.5) parts.push(this.num(e.excess_loss_kl, 0) + " kL excess loss");
         if (e.reports_unique) parts.push(e.reports_unique + " unique reports");
         if (e.pressure_event) parts.push("pressure " + (e.pressure_severity || "event"));
         if (e.wo) parts.push("WO " + e.wo);

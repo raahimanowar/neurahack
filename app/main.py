@@ -14,6 +14,7 @@ from time import perf_counter
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app import config, metrics, runtime, state  # noqa: F401 - metrics are registered on import
@@ -51,29 +52,52 @@ app = FastAPI(
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-@app.middleware("http")
-async def read_only_guard(request: Request, call_next) -> Response:
-    """`fail/db_readonly` (ARCHITECTURE.md §11): reads keep serving the snapshot,
-    writes answer 503 until restore. Admin paths stay usable so it can be undone."""
-    if (request.method in WRITE_METHODS and state.is_disabled("db_readonly")
-            and not request.url.path.startswith("/api/v1/admin/")):
-        return JSONResponse(status_code=503,
-                            content={"error": "read_only", "detail": "read-only, retry later"})
-    return await call_next(request)
+class PlatformMiddleware:
+    """Pure ASGI middleware (no per-request task/stream overhead on the hot read path).
+
+    - `fail/db_readonly` (ARCHITECTURE.md §11): reads keep serving the snapshot, writes
+      answer 503 until restore; admin paths stay usable so the drill can be undone.
+    - Every response carries `X-Policy-Version` / `X-Snapshot-Version` (§10).
+    - Request latency goes to `http_request_duration_seconds`.
+    """
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.inner(scope, receive, send)
+            return
+        method, path = scope["method"], scope["path"]
+        snapshot = current_snapshot()
+        policy = snapshot.policy_version if snapshot else "none"
+        version = str(snapshot.snapshot_version) if snapshot else "0"
+        status = {"code": 500}
+
+        async def send_with_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+                headers = MutableHeaders(scope=message)
+                headers["X-Policy-Version"] = policy
+                headers["X-Snapshot-Version"] = version
+            await send(message)
+
+        started = perf_counter()
+        try:
+            if (method in WRITE_METHODS and state.is_disabled("db_readonly")
+                    and not path.startswith("/api/v1/admin/")):
+                blocked = JSONResponse(status_code=503,
+                                       content={"error": "read_only", "detail": "read-only, retry later"})
+                await blocked(scope, receive, send_with_headers)
+            else:
+                await self.inner(scope, receive, send_with_headers)
+        finally:
+            metrics.http_request_duration_seconds.labels(
+                path=path, method=method, status=status["code"]
+            ).observe(perf_counter() - started)
 
 
-@app.middleware("http")
-async def version_headers(request: Request, call_next) -> Response:
-    """Add policy/snapshot headers and a latency metric to every response."""
-    snapshot = current_snapshot()
-    started = perf_counter()
-    response = await call_next(request)
-    response.headers["X-Policy-Version"] = snapshot.policy_version if snapshot else "none"
-    response.headers["X-Snapshot-Version"] = str(snapshot.snapshot_version) if snapshot else "0"
-    metrics.http_request_duration_seconds.labels(
-        path=request.url.path, method=request.method, status=response.status_code
-    ).observe(perf_counter() - started)
-    return response
+app.add_middleware(PlatformMiddleware)
 
 
 @app.exception_handler(ValueError)

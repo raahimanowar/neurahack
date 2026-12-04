@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app import runtime
 from app.contracts import QueueSnapshot
@@ -17,11 +17,12 @@ def current_snapshot() -> QueueSnapshot | None:
 
 
 @router.get("/queue")
-def queue() -> object:
+async def queue() -> Response:
+    """Load-test target: cached JSON bytes of the current snapshot, no threadpool hop."""
     snapshot = current_snapshot()
     if snapshot is None:
         return JSONResponse(
             status_code=503,
             content={"error": "snapshot_unavailable", "message": "Waiting for the first recompute"},
         )
-    return snapshot.model_dump(mode="json")
+    return Response(content=runtime.as_json("queue", snapshot), media_type="application/json")

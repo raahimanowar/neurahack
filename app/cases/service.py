@@ -43,7 +43,8 @@ def _audit(
         (case_id, ts, actor, actor_role, from_state, to_state, note, resolution_code, None),
     )
     log.info(
-        "case transition",
+        f"{case_id}: {from_state or 'opened'} → {to_state} by {actor_role}"
+        + (f" ({resolution_code})" if resolution_code else ""),
         extra={"event": "case.transition", "case_id": case_id, "actor_role": actor_role},
     )
     return int(cur.lastrowid)

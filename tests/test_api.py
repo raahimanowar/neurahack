@@ -116,3 +116,21 @@ def test_queue_without_snapshot_is_clean_503(tmp_db, monkeypatch):
     response = _client(tmp_db, monkeypatch, None).get("/api/v1/queue")
     assert response.status_code == 503
     assert response.json()["error"] == "snapshot_unavailable"
+
+
+def test_version_headers_on_writes_errors_and_admin(tmp_db, monkeypatch):
+    _seed(tmp_db)
+    monkeypatch.setenv("ADMIN_TOKEN", "hdr-token")
+    client = _client(tmp_db, monkeypatch)
+    responses = [
+        client.get("/api/v1/dma/DMA-NOPE-000"),                      # 404
+        client.post("/api/v1/clock", json={"as_of": "2025-12-01T19:00:00Z"}),
+        client.post("/api/v1/admin/restore", headers={"X-Admin-Token": "hdr-token"}),
+        client.post("/api/v1/admin/restore"),                         # 401
+    ]
+    for response in responses:
+        assert "X-Policy-Version" in response.headers, response.request.url
+        assert "X-Snapshot-Version" in response.headers, response.request.url
+    from app import state
+
+    state.restore()

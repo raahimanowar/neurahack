@@ -53,6 +53,7 @@ test:
 
 loadtest:
 	docker compose --profile test run --rm loadtest
+	python -m loadtest.run --render loadtest/results/results.json --markdown docs/LOADTEST.md
 
 observe:
 	docker compose --profile observe up -d

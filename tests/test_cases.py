@@ -111,3 +111,19 @@ def test_auto_cases_are_top_three_and_one_per_dma(tmp_db):
     created = ensure_auto_cases(tmp_db, load("fresh"))
     assert len(created) == 2
     assert ensure_auto_cases(tmp_db, load("fresh")) == []
+
+
+def test_every_transition_logs_case_transition_incl_wo_sync(tmp_db, monkeypatch):
+    """B-18: user transitions and the work-order sync both log `case.transition`."""
+    import app.cases.service as service
+
+    seen = []
+    monkeypatch.setattr(service.log, "info", lambda msg, extra=None: seen.append((msg, extra)))
+    _seed_work_orders(tmp_db)
+    seed_cases(tmp_db)
+    transition(tmp_db, "CASE-WO-9100", to="assigned", actor="R. Ahmed",
+               actor_role="coordinator", assignee="CREW-N1")
+    sync_work_order(tmp_db, "WO-8831", {"status": "closed", "resolution_code": "leak_repaired"})
+    lines = [msg for msg, extra in seen if extra and extra.get("event") == "case.transition"]
+    assert "CASE-WO-9100: new → assigned by coordinator" in lines
+    assert "CASE-WO-8831: new → closed by system (leak_repaired)" in lines

@@ -144,7 +144,8 @@
         if (v === null || v === undefined || v === "") return "—";
         var n = Number(v);
         if (!isFinite(n)) return String(v);
-        return Number.isInteger(n) ? String(n) : n.toFixed(digits === undefined ? 1 : digits);
+        var s = Number.isInteger(n) ? String(n) : n.toFixed(digits === undefined ? 1 : digits);
+        return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s; // never show "-0"
       },
       signed: function (v) {
         if (v === null || v === undefined) return "—";
