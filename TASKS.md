@@ -59,11 +59,11 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Accept: all tables from ARCH §9 (incl. `system_state`, `case`, `case_audit`), WAL + `foreign_keys` + `busy_timeout`; schema applies twice without error
   - Check (human): `make test K=schema` (schema applies twice, all ARCH §9 tables exist) · skim `schema.sql` against ARCH §9
   - Review: —
-- [r] **A-02** · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
+- [x] **A-02** (commit pending, by owner) · Shared contracts draft — `app/contracts.py` (shared; B reviews at S0)
   - Deps: — · Ref: ARCH §6.1, §6.7, §8, §10; PLAN §3.3
   - Accept: every model in PLAN §3.3 with the ARCH field names; `FusedAssessment` has no `auto_dispatch` field; imports cleanly
   - Check (human): read `contracts.py` next to PLAN §3.3: no `auto_dispatch`, `alert_banglish` is Optional, `IngestResult` has `unchanged` · `make test K=contracts`
-  - Review: [r] A-02 · contracts.py (15 models, extra fields forbidden, UTC-aware timestamps, bounded scores) + tests/test_contracts.py · T1 11 passed · T2 11 passed · T3 import/no auto_dispatch/alert_banglish optional/unchanged OK · T4 auto_dispatch + bad role rejected · range 1777ed7..working tree (uncommitted) · tests run with uv/Python 3.12 (Docker not usable yet) · B to review at S0
+  - Review: [r] A-02 · contracts.py (15 models, extra fields forbidden, UTC-aware timestamps, bounded scores) + tests/test_contracts.py · T1 11 passed · T2 11 passed · T3 import/no auto_dispatch/alert_banglish optional/unchanged OK · T4 auto_dispatch + bad role rejected · range 1777ed7..working tree (uncommitted) · tests run with uv/Python 3.12 (Docker not usable yet) · B to review at S0 · approved 2025-12-04 by j-amil-l
 - [ ] **A-03** · Test harness — `tests/conftest.py` (shared)
   - Deps: A-01 · Ref: ARCH §16.2
   - Accept: fixtures `tmp_db`, `seeded_db` (after A-10), `client` (FastAPI TestClient); `pytest -q` runs (0 tests ok)
@@ -76,11 +76,11 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Accept: every `samples/*` and `scenarios/*` file detected as its entity from headers/keys, **including `dma_boundaries.geojson` → `dma_boundaries`**; unknown file → `IngestResult` with an error, no crash
   - Check (human): `make test K=detect`: every sample/scenario file maps to the expected entity (printed table)
   - Review: —
-- [ ] **A-05** · NLP utils — `app/nlp/normalize.py`, `banglish.py`, `gazetteer.py`
+- [r] **A-05** · NLP utils — `app/nlp/normalize.py`, `banglish.py`, `gazetteer.py`
   - Deps: — · Ref: ARCH §5.2, §6.2 `REPORT_TEXT_NORM`
   - Accept: NFC/chandrabindu-insensitive alias match (বেড়িবাধ = বেড়িবাঁধ); RPT-1010 and RPT-1020 detected `bn_latn`; bare "Mirpur" → `needs_review`; RPT-B-0005/0007/0009 → DMA-DHN-003 via landmark/text
   - Check (human): `make test K=nlp`: alias, `bn_latn` and bare-"Mirpur" cases pass; read the printed mapping for RPT-B-0005/0007/0009
-  - Review: —
+  - Review: [r] A-05 · app/nlp/{normalize,banglish,gazetteer}.py + tests/test_nlp.py · T1 24 passed · T2 35 passed · T3 all 15 pack reports mapped (B-0005/0007/0009 → DHN-003 via landmark), 3 language labels corrected · T4 empty/emoji/5000-char/unknown place → flagged, no crash · uncommitted · run with uv/Python 3.12
 - [ ] **A-06** · Normalization — `app/ingest/normalize.py`
   - Deps: A-04, A-05 · Ref: ARCH §5.2; CTX §12.5
   - Accept: pipe flags → arrays; `"null"` → None; Scenario C overlay → `dma_status` + `sensor_feed` only (no metric rows); `ground_truth_tag` → `metrics_eval` only
@@ -322,3 +322,4 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 
 ## Decisions
 <!-- Append decisions made during the build that aren't in the docs yet: - <time> · <decision> · <who> -->
+- 2025-12-04 · A-05: `language_detected` can also be `mixed` (Bangla script + 2 or more Latin words), matching the schema's own enum; ARCH §5.2 listed only bn / bn_latn / en. Ambiguous stems ("mirpur", "মিরপুর") are derived automatically from the gazetteer, not hard-coded · A
