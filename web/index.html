@@ -83,12 +83,22 @@
       </div>
     </section>
 
-    <!-- Ward map (B-14) -->
+    <!-- Ward map + optional Asset graph & Crew schedule tabs -->
     <section class="panel map">
+      <div class="center-bar">
+        <div class="seg-tabs">
+          <button :class="centerTab === 'map' ? 'on' : ''" @click="setCenterTab('map')">Map</button>
+          <button :class="centerTab === 'assets' ? 'on' : ''" @click="setCenterTab('assets')">Asset graph</button>
+          <button :class="centerTab === 'schedule' ? 'on' : ''" @click="setCenterTab('schedule')">Crew schedule</button>
+        </div>
+        <span class="tag-inline" x-show="centerTab === 'map'">Ward context · approximate locations</span>
+        <span class="tag-inline" x-show="centerTab === 'assets'">Read-only synthetic topology · no valve control</span>
+        <span class="tag-inline" x-show="centerTab === 'schedule'">24 h shift sketch · suggested only, a human assigns</span>
+      </div>
+
       <div id="map"></div>
-      <span class="tag">Ward context · approximate locations</span>
-      <span class="credit">map data © OpenStreetMap contributors</span>
-      <details class="legend" id="map-legend" open>
+      <span class="credit" x-show="centerTab === 'map'">map data © OpenStreetMap contributors</span>
+      <details class="legend" id="map-legend" open x-show="centerTab === 'map'">
         <summary>Legend</summary>
         <span><i style="background:var(--loss)"></i>ranked · suspected loss</span>
         <span><i class="hatch" style="border:1px solid var(--stale)"></i>stale / degraded feed</span>
@@ -96,10 +106,132 @@
         <span><i class="map-site mono" style="width:12px;height:12px;font-size:8px">+</i>critical site (+ clinic · S school · H hospital), when zoomed in</span>
         <span><i style="height:3px;background:var(--border-strong);border-radius:0"></i>main road · <i style="background:var(--border);border:1px solid var(--border-strong)"></i>water</span>
       </details>
-      <div class="ctrls">
+      <div class="ctrls" x-show="centerTab === 'map'">
         <button title="zoom in" @click="map && map.zoom(1)">+</button>
         <button title="zoom out" @click="map && map.zoom(-1)">−</button>
         <button title="fit all" @click="map && map.reset()">⤢</button>
+      </div>
+
+      <!-- Optional: Read-only Asset Graph panel -->
+      <div class="center-pane scroll" x-show="centerTab === 'assets'">
+        <div class="pane-head">
+          <div>
+            <b x-text="selectedDma ? selectedDma + ' · upstream &amp; downstream assets' : 'Asset graph'"></b>
+            <div class="muted" x-text="assetGraph ? assetGraph.note : 'Loading topology…'"></div>
+          </div>
+          <span class="chip artifact">read-only</span>
+        </div>
+        <template x-if="assetLayout">
+          <div class="asset-svg-wrap">
+            <svg class="asset-svg" :viewBox="'0 0 ' + assetLayout.w + ' ' + assetLayout.h" role="img" aria-label="Read-only DMA asset graph">
+              <template x-for="(e, idx) in assetLayout.edges" :key="'e-' + idx">
+                <g>
+                  <line :x1="e.x1" :y1="e.y1" :x2="e.x2" :y2="e.y2" :class="'edge ' + e.kind"></line>
+                  <text :x="e.mx" :y="e.my - 4" class="edge-lbl" text-anchor="middle" x-text="e.label"></text>
+                </g>
+              </template>
+              <template x-for="n in assetLayout.nodes" :key="n.id">
+                <g :transform="'translate(' + n.x + ',' + n.y + ')'" :class="'anode ' + n.tone">
+                  <rect x="-78" y="-24" width="156" height="48" rx="7"></rect>
+                  <text x="0" y="-6" class="n-id mono" text-anchor="middle" x-text="n.title"></text>
+                  <text x="0" y="10" class="n-sub" text-anchor="middle" x-text="n.sub"></text>
+                </g>
+              </template>
+            </svg>
+          </div>
+        </template>
+        <div class="asset-meta" x-show="assetGraph && assetGraph.counts">
+          <span class="pill" x-text="'Sources ' + (assetGraph && assetGraph.counts ? assetGraph.counts.sources : 0)"></span>
+          <span class="pill" x-text="'Valves (read-only) ' + (assetGraph && assetGraph.counts ? assetGraph.counts.valves : 0)"></span>
+          <span class="pill" x-text="'Sensors ' + (assetGraph && assetGraph.counts ? assetGraph.counts.sensors : 0)"></span>
+          <span class="pill" x-text="'Critical sites ' + (assetGraph && assetGraph.counts ? assetGraph.counts.critical_sites : 0)"></span>
+        </div>
+        <div class="asset-list" x-show="assetGraph && assetGraph.nodes && assetGraph.nodes.length">
+          <table>
+            <thead><tr><th>Asset</th><th>Kind</th><th>Source</th><th>Details</th></tr></thead>
+            <tbody>
+              <template x-for="n in (assetGraph ? assetGraph.nodes : [])" :key="'row-' + n.id">
+                <tr>
+                  <td class="mono" x-text="n.id"></td>
+                  <td x-text="n.kind.replace('_', ' ')"></td>
+                  <td class="muted" x-text="n.source"></td>
+                  <td x-text="assetNodeSummary(n)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Optional: Multi-shift Crew Scheduling Sketch panel -->
+      <div class="center-pane scroll" x-show="centerTab === 'schedule'">
+        <div class="pane-head">
+          <div>
+            <b>Crew scheduling sketch · next 24 h</b>
+            <div class="muted" x-text="schedule ? schedule.note : 'Loading shift sketch…'"></div>
+          </div>
+          <span class="chip review">suggested only</span>
+        </div>
+        <template x-if="schedule">
+          <div class="sched-body">
+            <template x-for="sh in schedule.shifts" :key="sh.id">
+              <div class="sched-block">
+                <div class="sched-title">
+                  <b x-text="sh.label"></b>
+                  <span class="muted mono" x-text="sh.slots.length + ' suggested slot(s)'"></span>
+                </div>
+                <div class="empty" x-show="!sh.slots.length && !(sh.busy_crews && sh.busy_crews.length)">No suggested jobs in this shift window.</div>
+                <template x-for="sl in sh.slots" :key="sh.id + '-' + sl.crew_id + '-' + sl.dma_id + '-' + sl.slot_start">
+                  <div class="slot-row" @click="select(sl.dma_id)" role="button" tabindex="0">
+                    <span class="mono" x-text="hhmm(sl.slot_start) + '–' + hhmm(sl.slot_end) + 'Z'"></span>
+                    <span class="mono"><b x-text="sl.crew_id"></b> <span class="muted" x-text="'(' + sl.job_index + '/' + sl.max_jobs_per_shift + ')'"></span></span>
+                    <span class="mono" x-text="sl.dma_id + (sl.rank ? ' #' + sl.rank : ' (unranked)')"></span>
+                    <span class="t2" x-text="sl.next_step"></span>
+                    <span class="chip sm review" x-show="sl.review_required">review</span>
+                  </div>
+                </template>
+                <template x-for="bc in (sh.busy_crews || [])" :key="bc.crew_id">
+                  <div class="slot-row busy">
+                    <span class="mono" x-text="hhmm(bc.shift_start) + '–' + hhmm(bc.shift_end) + 'Z'"></span>
+                    <span class="mono" x-text="bc.crew_id"></span>
+                    <span class="chip sm stale">busy</span>
+                    <span class="muted" x-text="bc.crew_name + ' (' + bc.crew_type.replace('_', ' ') + ')'"></span>
+                  </div>
+                </template>
+              </div>
+            </template>
+
+            <div class="sched-block" x-show="schedule.unscheduled && schedule.unscheduled.length">
+              <div class="sched-title"><b>Unscheduled overflow</b></div>
+              <template x-for="u in schedule.unscheduled" :key="u.dma_id">
+                <div class="slot-row">
+                  <span class="mono" x-text="u.dma_id"></span>
+                  <span class="chip sm stale">waiting</span>
+                  <span class="muted" x-text="u.reason"></span>
+                </div>
+              </template>
+            </div>
+
+            <div class="sched-block">
+              <div class="sched-title"><b>Crew roster capacity</b></div>
+              <table>
+                <thead><tr><th>Crew</th><th>Specialty</th><th>Shift</th><th>Status</th><th>Now</th><th>Next 24 h</th></tr></thead>
+                <tbody>
+                  <template x-for="rc in (schedule.roster || [])" :key="rc.crew_id">
+                    <tr>
+                      <td class="mono" x-text="rc.crew_id"></td>
+                      <td x-text="rc.crew_type.replace('_', ' ')"></td>
+                      <td x-text="rc.shift"></td>
+                      <td><span class="chip sm" :class="rc.status === 'available' ? 'resolved' : rc.status === 'busy' ? 'stale' : 'artifact'" x-text="rc.status.replace('_', ' ')"></span></td>
+                      <td class="mono" x-text="rc.current_shift_suggested + '/' + rc.max_jobs_per_shift"></td>
+                      <td class="mono" x-text="rc.next_shift_suggested + '/' + rc.max_jobs_per_shift"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
       </div>
     </section>
 
@@ -145,6 +277,13 @@
                 </template></span>
               </div>
               <div class="kv"><span>Impact</span><span x-text="impactText()"></span></div>
+              <div class="kv" x-show="selectedRainfall"><span>Rainfall</span>
+                <span>
+                  <span class="mono" x-text="selectedRainfall ? num(selectedRainfall.rain_24h_mm, 1) + ' mm (24 h)' : ''"></span>
+                  <span class="chip sm" :class="selectedRainfall && selectedRainfall.status === 'localized_pooling' ? 'stale' : 'artifact'" x-text="selectedRainfall ? selectedRainfall.status.replace('_', ' ') : ''" style="margin-left:4px"></span>
+                  <div class="muted" x-text="selectedRainfall ? selectedRainfall.advisory + ' (synthetic context)' : ''"></div>
+                </span>
+              </div>
               <div class="kv"><span>Next step</span><span x-text="selected.next_step"></span></div>
               <div class="kv"><span>Sent to</span><span x-text="(selectedCase && selectedCase.assignee) || (selected.suggested_crew ? selected.suggested_crew + ' (suggested)' : '—')"></span></div>
               <div class="kv"><span>Owner</span><span x-text="selectedCase ? selectedCase.owner : '—'"></span></div>

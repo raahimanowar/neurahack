@@ -199,9 +199,59 @@ code { font-size: 11.5px; color: var(--text); }
 .dots li::before { content: "·"; position: absolute; left: 4px; }
 .empty { padding: 16px 14px; font-size: 11.5px; color: var(--text-3); }
 
-/* Map */
+/* Map + optional Asset graph / Crew schedule center panes */
 .map { position: relative; flex: 1; min-width: 0; }
 .map #map { position: absolute; inset: 0; background: var(--bg); }
+.center-bar {
+  position: absolute; z-index: 10; left: 10px; top: 10px; right: 10px;
+  display: flex; align-items: center; gap: 8px; pointer-events: none;
+}
+.center-bar .seg-tabs { pointer-events: auto; background: var(--surface); }
+.center-bar .tag-inline {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2);
+  font-size: 11px; color: var(--text-2); pointer-events: auto;
+}
+.center-pane {
+  position: absolute; inset: 0; z-index: 8; padding: 48px 14px 14px;
+  background: var(--surface);
+}
+.pane-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
+}
+.pane-head b { font-weight: 500; font-size: 13px; }
+.asset-svg-wrap {
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
+  padding: 8px; margin-bottom: 10px;
+}
+.asset-svg { display: block; width: 100%; height: auto; }
+.asset-svg .edge { stroke: var(--border-strong); stroke-width: 1.5; }
+.asset-svg .edge.monitored_by { stroke-dasharray: 4 3; }
+.asset-svg .edge-lbl { fill: var(--text-3); font-size: 9px; font-family: Inter, sans-serif; }
+.asset-svg .anode rect { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.2; }
+.asset-svg .anode.loss rect { fill: var(--loss-bg); stroke: var(--loss); }
+.asset-svg .anode.stale rect { fill: var(--stale-bg); stroke: var(--stale); }
+.asset-svg .anode.resolved rect { fill: var(--resolved-bg); stroke: var(--resolved); }
+.asset-svg .anode.accent rect { fill: var(--accent-bg); stroke: var(--accent); }
+.asset-svg .n-id { fill: var(--text); font-size: 10.5px; }
+.asset-svg .n-sub { fill: var(--text-2); font-size: 9px; font-family: Inter, sans-serif; }
+.asset-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sched-block { margin-bottom: 14px; }
+.sched-title {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 6px;
+}
+.sched-title b { font-weight: 500; font-size: 12.5px; }
+.slot-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 7px 10px; margin-bottom: 6px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
+  font-size: 11.5px;
+}
+.slot-row:hover { border-color: var(--accent); background: var(--surface-2); }
+.slot-row.busy { cursor: default; opacity: .8; }
+.slot-row.busy:hover { border-color: var(--border); background: var(--bg); }
 .map .tag {
   position: absolute; z-index: 5; left: 10px; top: 10px;
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px;

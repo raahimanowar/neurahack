@@ -24,6 +24,7 @@ from app.logging import get_logger
 from app.routes import admin as admin_routes
 from app.routes import cases as cases_routes
 from app.routes import clock as clock_routes
+from app.routes import context as context_routes
 from app.routes import dma as dma_routes
 from app.routes import health as health_routes
 from app.routes import ingest as ingest_routes
@@ -157,6 +158,7 @@ app.include_router(system_routes.router, prefix="/api/v1")
 app.include_router(admin_routes.router, prefix="/api/v1")
 app.include_router(scenario_routes.router, prefix="/api/v1")
 app.include_router(clock_routes.router, prefix="/api/v1")
+app.include_router(context_routes.router, prefix="/api/v1")
 
 # Mounted last so API routes are matched before static files.
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"

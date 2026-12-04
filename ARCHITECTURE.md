@@ -441,6 +441,9 @@ system:wo_sync may move any open state → closed (with resolution_code)
 | GET | `/api/v1/cases/{id}/audit`, `/api/v1/cases/{id}/audit.csv` | |
 | GET | `/api/v1/system` | Feeds, roles, mode, versions, crew capacity, toggles |
 | GET | `/api/v1/system/loadtest` | Latest `loadtest/results/results.json` for the Ops page (404 until a run exists) |
+| GET | `/api/v1/rainfall` | Optional v1.1: synthetic rainfall & waterlogging advisory context (optional `?dma_id=`) |
+| GET | `/api/v1/schedule` | Optional v1.1: 24-hour multi-shift crew scheduling sketch (suggestion-only) |
+| GET | `/api/v1/assets/graph` | Optional v1.1: read-only synthetic DMA/trunk/valve/sensor/critical-site topology (optional `?dma_id=`) |
 | POST | `/api/v1/admin/fail/{target}`, `/api/v1/admin/restore`, `/api/v1/admin/reset` | §7 |
 
 - Every response carries the `X-Policy-Version` and `X-Snapshot-Version` headers.

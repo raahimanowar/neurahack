@@ -134,7 +134,7 @@ City utilities lose much of their water as **NRW (non-revenue water)**: leaks, f
 | Recommended | Map or ward context; citizen-report NLP (BN/EN); Bengali/Banglish alert sample |
 | Optional | Rainfall context, crew scheduling sketch, asset graph |
 
-**Deliberately out of scope for v1** (allowed by the brief; stated in README limitations and DATA_NOTE): rainfall context, crew-scheduling sketch, asset graph, and public weather data (§12.5). Public OSM data is used only as map background (a vendored, cited OpenStreetMap extract; owner decision 2026-12-04), never by the intelligence layer. The crew allocator only suggests assignments under capacity; it isn't a scheduler. Extending map geography is optional: the 6 DMAs without polygons are shown as `approx` centroid circles.
+**Optional capabilities (implemented in v1.1 as additive, calibration-safe context; owner decision 2026-12-04):** rainfall context (`GET /api/v1/rainfall`, synthetic labelled `source="synthetic_context"` + waterlogging report correlation), 24 h multi-shift crew scheduling sketch (`GET /api/v1/schedule`, suggestion-only, never auto-dispatched), and read-only synthetic asset graph (`GET /api/v1/assets/graph`, `read_only: true`, `controllable: false`, zero valve control). Live external weather feeds remain out of scope (§12.5). Public OSM data is used only as map background (a vendored, cited OpenStreetMap extract; owner decision 2026-12-04), never by the intelligence layer. The 6 DMAs without polygons are shown as `approx` centroid circles.
 
 ---
 

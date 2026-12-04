@@ -279,7 +279,8 @@ leak" and never a crew.
 - Live telemetry ingestion — feed status is status-driven.
 - Any LLM in the pipeline. The alerts are templates filled from the assessment's own fields,
   so every number in a sentence is traceable to a field.
-- Hydraulics simulation, weather integration, demand forecasting.
+- Hydraulics simulation, live external weather feeds, demand forecasting.
+  - Note: v1.1 adds **clearly labelled synthetic optional context** (`app/context/`): synthetic per-DMA rainfall & waterlogging correlation (`source="synthetic_context"`), a 24 h multi-shift crew scheduling sketch (suggestion-only), and a read-only synthetic upstream asset topology (`source="synthetic_topology"`, `controllable: false`). None of these alter R1–R4 scores, calibrated fusion ranks, or human-control boundaries.
 - Kubernetes, extra services, GPU or model downloads.
 
 ### 10.1 Public map data (OpenStreetMap, cited)

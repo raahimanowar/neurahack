@@ -10,8 +10,7 @@ valve or a bill, and never labels anyone as doing something wrong.
   vs demand), R3 citizen reports (NLP, dedup, clusters), R4 impact (population, critical sites).
 - **Fusion policy F1–F9:** caps confidence on stale, missing or conflicting data, flags review,
   and records every rule it fires.
-- **Operator UI:** Command (queue, map, case card, role actions), Ingest (upload, scenario
-  replay, rejects), Ops (health, failure drills, load test).
+- **Operator UI:** Command (queue, map, read-only asset graph, 24 h crew scheduling sketch, case card with synthetic rainfall context and role actions), Ingest (upload, scenario replay, rejects), Ops (health, failure drills, load test).
 - **Resilience:** per-DMA degraded mode, role toggles, a fallback ranker, a read-only drill, and
   a one-command deploy.
 
@@ -99,6 +98,7 @@ HTTP client of the running app, so the UI updates at once.
   buttons follow the role permissions in [ARCHITECTURE.md §8.1](ARCHITECTURE.md).
 - **Time:** domain time is the simulated `as_of` (default `2025-12-01T18:00:00Z`), shown in UTC
   and Bangladesh time (UTC+6).
+- **Optional context panels (v1.1, additive & calibration-safe):** Command includes center-panel tabs for the **Asset graph** (read-only synthetic upstream topology merged with live DMAs, sensors and critical sites — no valve control) and the **Crew schedule** (24 h multi-shift suggestion sketch — a human always assigns), plus a **Rainfall** context row on each case card (`source="synthetic_context"`, correlated with waterlogging reports like `RPT-B-0006`). Endpoints: `/api/v1/rainfall`, `/api/v1/schedule`, `/api/v1/assets/graph`.
 
 ## Tests
 

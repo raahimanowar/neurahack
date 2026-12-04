@@ -40,6 +40,10 @@
       prevRanks: {},
       pulsing: {},
       map: null,
+      centerTab: "map",
+      rainfallByDma: {},
+      schedule: null,
+      assetGraph: null,
 
       init: function () {
         var self = this;
@@ -55,9 +59,90 @@
         if (!this.snapshot) return;
         this.trackRanks();
         try { this.cases = await API.get("/cases"); } catch (error) { /* keep last */ }
+        try {
+          var rf = await API.get("/rainfall");
+          var byDma = {};
+          (rf.items || []).forEach(function (it) { byDma[it.dma_id] = it; });
+          this.rainfallByDma = byDma;
+        } catch (error) { /* keep last */ }
+        if (this.centerTab === "schedule") {
+          try { this.schedule = await API.get("/schedule"); } catch (error) { /* keep last */ }
+        }
         var dma = this.selectedDma || (this.items[0] && this.items[0].dma_id);
         if (dma) await this.select(dma, true);
         if (this.map) this.map.refresh(this.selectedDma);
+      },
+
+      setCenterTab: async function (tab) {
+        this.centerTab = tab;
+        if (tab === "schedule") {
+          try { this.schedule = await API.get("/schedule"); } catch (error) { /* keep last */ }
+        } else if (tab === "assets" && this.selectedDma) {
+          try { this.assetGraph = await API.get("/assets/graph?dma_id=" + encodeURIComponent(this.selectedDma)); } catch (error) { /* keep last */ }
+        } else if (tab === "map" && this.map) {
+          this.map.refresh(this.selectedDma);
+        }
+      },
+
+      get selectedRainfall() {
+        return this.selectedDma ? (this.rainfallByDma[this.selectedDma] || null) : null;
+      },
+
+      get assetLayout() {
+        var g = this.assetGraph;
+        if (!g || !g.nodes || !g.nodes.length) return null;
+        var w = 680, h = 250;
+        var sources = g.nodes.filter(function (n) { return n.kind === "source"; });
+        var valves = g.nodes.filter(function (n) { return n.kind === "valve"; });
+        var dmas = g.nodes.filter(function (n) { return n.kind === "dma"; });
+        var leaves = g.nodes.filter(function (n) { return n.kind === "sensor" || n.kind === "critical_site"; });
+        var pos = {};
+        var place = function (list, x) {
+          var step = h / (list.length + 1);
+          list.forEach(function (n, i) { pos[n.id] = { x: x, y: Math.round(step * (i + 1)) }; });
+        };
+        place(sources, 96);
+        place(valves, 260);
+        place(dmas, 424);
+        place(leaves, 586);
+        var nodes = g.nodes.filter(function (n) { return pos[n.id]; }).map(function (n) {
+          var p = pos[n.id];
+          var meta = n.meta || {};
+          var tone = "neutral";
+          var sub = n.kind.replace("_", " ");
+          if (n.kind === "dma") {
+            tone = meta.degraded ? "stale" : (meta.rank && meta.rank <= 2 ? "loss" : "accent");
+            sub = (meta.rank ? "rank #" + meta.rank : "unranked") + " · " + (meta.pipe_km_est || "—") + " km";
+          } else if (n.kind === "sensor") {
+            tone = meta.feed_status === "live" ? "resolved" : "stale";
+            sub = "sensor · " + (meta.feed_status || "unknown");
+          } else if (n.kind === "valve") {
+            sub = "inlet · read-only";
+          } else if (n.kind === "critical_site") {
+            sub = meta.site_type || "critical site";
+          } else if (n.kind === "source") {
+            sub = "supply header";
+          }
+          return { id: n.id, x: p.x, y: p.y, title: n.id, sub: sub, tone: tone };
+        });
+        var edges = (g.edges || []).filter(function (e) { return pos[e.from] && pos[e.to]; }).map(function (e) {
+          var a = pos[e.from], b = pos[e.to];
+          return {
+            x1: a.x + 78, y1: a.y, x2: b.x - 78, y2: b.y,
+            mx: Math.round((a.x + b.x) / 2), my: Math.round((a.y + b.y) / 2),
+            kind: e.kind, label: e.kind === "monitored_by" ? "pressure" : (e.kind === "serves" ? e.label : "")
+          };
+        });
+        return { w: w, h: h, nodes: nodes, edges: edges };
+      },
+
+      assetNodeSummary: function (n) {
+        var m = n.meta || {};
+        if (n.kind === "dma") return n.label + " · pop " + (m.population_est || "—") + " · " + (m.pipe_km_est || "—") + " km";
+        if (n.kind === "sensor") return "feed " + (m.feed_status || "unknown") + (m.last_live_at ? " · last live " + NH.hhmm(m.last_live_at) : "");
+        if (n.kind === "valve") return "district boundary valve · manual field only (no remote control)";
+        if (n.kind === "critical_site") return n.label + " (" + (m.site_type || "site") + ")";
+        return n.label + (m.trunk ? " · " + m.trunk : "");
       },
 
       trackRanks: function () {
@@ -106,6 +191,9 @@
           if (this.map) this.map.refresh(dma);
         }
         try { this.detail = await API.get("/dma/" + encodeURIComponent(dma)); } catch (error) { if (changed) this.detail = null; }
+        if (this.centerTab === "assets") {
+          try { this.assetGraph = await API.get("/assets/graph?dma_id=" + encodeURIComponent(dma)); } catch (error) { if (changed) this.assetGraph = null; }
+        }
         var current = this.selectedCase;
         if (current) {
           try { this.audit = await API.get("/cases/" + current.case_id + "/audit"); } catch (error) { if (!quiet) this.audit = []; }
