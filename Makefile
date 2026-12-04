@@ -49,7 +49,7 @@ clock:
 	docker compose exec app python -m app.cli clock $(T)
 
 test:
-	docker compose exec app pytest -q $(PYTEST_K)
+	docker compose exec app python -m pytest -q $(PYTEST_K)
 
 loadtest:
 	docker compose --profile test run --rm loadtest
