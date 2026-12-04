@@ -64,7 +64,7 @@ def recompute(reason: str, *, conn: sqlite3.Connection | None = None, as_of: dat
             conn = connect()
             init_db(conn)
         try:
-            as_of = as_of or _clock_now()
+            as_of = as_of or _clock_now(conn)
             disabled = set(disabled) if disabled is not None else _disabled_now()
             roles = roles if roles is not None else _registry()
             log.info(f"recompute started ({reason}) at as_of {_iso(as_of)}",
@@ -106,9 +106,9 @@ def reset_memory() -> None:
 
 
 # ---------------------------------------------------------------- integration seams (B-02)
-def _clock_now() -> datetime:
+def _clock_now(conn: sqlite3.Connection) -> datetime:
     from app.clock import as_of
-    return as_of()
+    return as_of(conn)  # same connection as the recompute (B-02 accepts an optional conn)
 
 
 def _disabled_now() -> set[str]:

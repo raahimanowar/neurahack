@@ -117,13 +117,12 @@ def test_harness_seeded_db_and_client_skip_until_built(request):
             assert "not available yet" in str(e)
 
 
-def test_harness_isolates_b02_clock(tmp_path):
+def test_harness_isolates_b02_clock(tmp_db, tmp_path):
     """A-03 + B-02: the simulated clock writes into this test's DB, never a shared or system path."""
     import app.clock as clock
     from datetime import datetime
 
-    assert clock._DB_PATH == tmp_path / "neurahack.db"
-    assert clock.advance_to(datetime.fromisoformat("2025-12-02T00:00:00+00:00"))
+    assert clock.advance_to(datetime.fromisoformat("2025-12-02T00:00:00+00:00"))  # no conn: uses DB_PATH
     from app.db.conn import connect
     assert connect(tmp_path / "neurahack.db").execute(
         "SELECT value FROM system_state WHERE key='as_of'").fetchone()[0] == "2025-12-02T00:00:00Z"

@@ -46,13 +46,7 @@ def _isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AS_OF", DEFAULT_AS_OF)
     monkeypatch.setenv("SEED_ON_START", "false")  # tests seed explicitly via seeded_db
     monkeypatch.setenv("DATA_PACK_DIR", str(_data_dir()))
-    # B-02's clock fixes its DB path at import (TASKS.md "Requests to B"); until that's changed,
-    # point it at this test's DB so tests never share a clock or touch /var/lib/neurahack.
-    try:
-        import app.clock as clock
-    except ImportError:  # before B-02 is merged
-        return
-    monkeypatch.setattr(clock, "_DB_PATH", tmp_path / "neurahack.db")
+    # B-02's clock reads DB_PATH on every call (bb62550), so the env above isolates it too.
 
 
 @pytest.fixture()
