@@ -1,0 +1,26 @@
+# Render Blueprint — Water Loss & Leak Prioritization Command Platform
+# Deploy: Render Dashboard -> New -> Blueprint -> select this repository.
+# Single uvicorn worker keeps the in-memory queue snapshot and SQLite WAL consistent.
+
+services:
+  - type: web
+    name: neurahack-command-platform
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: DB_PATH
+        value: /tmp/neurahack.db
+      - key: SEED_ON_START
+        value: "true"
+      - key: AS_OF
+        value: "2025-12-01T18:00:00Z"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ADMIN_TOKEN
+        generateValue: true
