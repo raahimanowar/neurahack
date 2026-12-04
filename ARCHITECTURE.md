@@ -125,7 +125,7 @@ Because freshness is status-driven (§3.3), advancing the clock for A/D/E does n
 ## 4. Data flow (one recompute cycle)
 
 1. **Ingest** (upload / CLI / replay / seed) → detect → normalize → validate → upsert accepted rows → log rejects → `ingest.completed`.
-2. **Recompute** (debounced, under an asyncio lock) builds the **observation view** (§3.1) at `as_of`, then runs R1–R4. A role that errors or is disabled returns `status: unavailable`.
+2. **Recompute** (debounced; a sync function guarded by a `threading.Lock`; routes call it via `run_in_threadpool`) builds the **observation view** (§3.1) at `as_of`, then runs R1–R4. A role that errors or is disabled returns `status: unavailable`.
 3. **Fusion** (§6) → per-DMA `FusedAssessment`.
 4. **Ranker + crew allocator** → ranked list + suggested crews (never auto-assigned).
 5. **Snapshot** (versioned) = queue payload **+ precomputed per-DMA detail** (28d series, role outputs, case summary). Stored in SQLite and held in memory. `GET /queue` and `GET /dma/{id}` both serve from memory.
@@ -140,7 +140,7 @@ Because freshness is status-driven (§3.3), advancing the clock for A/D/E does n
 ### 5.1 Entry points (all call `ingest_file(path, source)`)
 - `POST /api/v1/ingest/upload` (multipart, ≤ 5 MB, `.csv`/`.json`) → `source='upload'`
 - `POST /api/v1/scenarios/{a|b|c|d|e}/replay` → `source='scenario_<x>'`
-- CLI: `python -m app.cli ingest <path>` · `replay <x>` · `reset` · `clock <iso>`
+- CLI: `python -m app.cli ingest <path>` · `replay <x>` · `reset` · `clock <iso>`. The CLI is a **thin HTTP client to the running app** (`APP_URL`, default `http://127.0.0.1:8000`, sending `X-Admin-Token` from env where needed). It must not call ingest/engine functions in its own process, because that process's DB writes would never reach the server's in-memory snapshot. Tests call the functions directly in-process instead.
 - Boot seed: if the DB is empty and `SEED_ON_START=true`, load all `samples/` (except `invalid_ingest.csv`, `holdout_injection.csv`) → `source='sample'`, plus the generated baseline → `source='generated'`. Then create the seed cases (§8.2) and log `seed.completed`.
 
 ### 5.2 Normalization
@@ -214,7 +214,7 @@ class RoleOutput(BaseModel):
 | `LOSS_WIDEN_RATIO` / `LOSS_WIDEN_MIN_KL` | 1.5 / 15 | loss ≥ 1.5 × baseline loss **and** ≥ +15 kL/d → `apparent_loss_widening` |
 | `ARTIFACT_INFLOW_TOL_PCT` | 3 | `billing_artifact` = (loss < 0 **or** flag `billing_batch`) **and** inflow within ±3% of baseline |
 | `SURGE_MIN_PCT` | 5 | `demand_surge` = consumption ≥ +5% **and** inflow ≥ +5% **and** night flow flat **and** loss ratio < 1.3 |
-| `MULTI_CAUSE` | — | consumption ≥ +5% **and** night-flow uplift → `multi_cause` |
+| `MULTI_CAUSE_CONS_PCT` | 12 | consumption ≥ +12% vs baseline **and** night-flow uplift → `multi_cause`. Below that, a loss with mildly higher demand stays `night_flow_uplift` + `apparent_loss_widening` (R2 still applies its ≥ +5% pressure-vs-demand discount). On the pack: MDP-007 12-01 ≈ +9%, 12-02 ≈ +10% (not multi-cause), 12-03 ≈ +17% (multi-cause). This matches the pack's `ground_truth_tag`s (leak onset 12-02, heat surge 12-03). |
 | `REPORT_WINDOW_H` | 6 | reports counted in `[as_of − 6h, as_of]` |
 | `REPORT_DEDUP_SIM` | 0.8 | cosine ≥ 0.8 within `REPORT_DEDUP_WINDOW_MIN` = duplicate (after explicit `duplicate_of`) |
 | `REPORT_DEDUP_WINDOW_MIN` | 30 | pairwise time window for text dedup |
@@ -274,9 +274,11 @@ Priority uses signal strength. Confidence uses input reliability. A stale DMA th
 
 ### 6.6 Calibration on the pack data (asserted in tests with tolerances)
 
+> **Status: expected values, not yet measured in code.** They were computed with a standalone script against the pack. The dedup numbers used a plain-Python copy of sklearn's TF-IDF defaults. When R3 (A-14) and fusion (A-17) are built, `eval/calibration.py` (A-24) must measure them. If anything differs, update `app/fusion/config.py` **and** this section in the same commit, and log it in TASKS.md "Decisions".
+
 | Case | priority | confidence | Outcome |
 |------|---------:|-----------:|---------|
-| Fresh MDP-007 | ≈ 0.54 (RPT-1010 is outside the 6h window; pressure × 0.7 for demand +9%) | ≈ 0.84 → high | **Rank #1**, pattern `multi_cause` (loss + demand) |
+| Fresh MDP-007 | ≈ 0.54 (RPT-1010 is outside the 6h window; pressure × 0.7 for demand +9%) | ≈ 0.84 → high | **Rank #1**, pattern `night_flow_uplift` + `apparent_loss_widening` (demand +9% < 12%, so **not** multi-cause) |
 | Fresh GUL-014 | ≈ 0.51 | ≈ 0.80 (+F4 → 0.9) → high | **Rank #2** (matches the PDF example) |
 | **B** DHN-003 (10 raw → **6 unique**: cluster {0001, 0002, 0003, 0008, 0010} + 0004, 0005, 0006, 0007, 0009 → s_reports 1.0) | ≈ 0.15 × 0.7 ≈ 0.11 | 0.7 → **cap 0.5** | Below GUL and MDP, `review_required`, verify first |
 | **C** GUL-014 | ≈ 0.51 (keeps place) | ≈ 0.33 → **low** | Capped, review, caveat 14:32Z |
@@ -286,7 +288,7 @@ Priority uses signal strength. Confidence uses input reliability. A stale DMA th
 
 The MDP-007 vs GUL-014 margin is small (≈ 0.54 vs 0.51) and depends on the generated baseline noise. **Tests assert that {MDP-007, GUL-014} are the top 2** (MDP-007 expected #1, logged but not asserted), plus all the threshold properties. Any weight change must re-run this table (`eval/calibration.py`).
 
-Dedup sensitivity (measured on the pack): threshold 0.8 → 6 unique, 0.7 → 5, 0.6 → 4. F3 needs ≥ 3, so it fires across the plausible range. Tests pin **exactly 6** (and the cluster membership) at the configured values; GUL-014's 3 reports → 2 unique ({1001, 1003}, {1002}).
+Dedup sensitivity (expected, from the standalone script; verify in A-14): threshold 0.8 → 6 unique, 0.7 → 5, 0.6 → 4. F3 needs ≥ 3, so it fires across the plausible range. Tests pin **exactly 6** (and the cluster membership) at the configured values; GUL-014's 3 reports → 2 unique ({1001, 1003}, {1002}).
 
 ### 6.7 Output (per DMA)
 ```json
@@ -298,7 +300,7 @@ Dedup sensitivity (measured on the pack): threshold 0.8 → 6 unique, 0.7 → 5,
     "temporal":  {"score": 0.69, "confidence": 0.30, "status": "degraded"},
     "hydraulic": {"score": 0.67, "confidence": 0.32, "status": "degraded"},
     "reports":   {"score": 0.33, "confidence": 0.50, "status": "ok"},
-    "impact":    {"score": 0.64, "confidence": 0.27, "status": "degraded"}
+    "impact":    {"score": 0.59, "confidence": 0.32, "status": "degraded"}
   },
   "evidence": {"nf_uplift_pct": 18.1, "loss_kl": 72, "baseline_loss_kl": 35,
                "reports_unique": 2, "wo": "WO-8831", "wo_age_d": 13.4,
@@ -330,7 +332,13 @@ Dedup sensitivity (measured on the pack): threshold 0.8 → 6 unique, 0.7 → 5,
 - All items `review_required=true`, `confidence_label="low"`, `mode="fallback"`, `policy_version="fallback-1.0"`.
 
 ### 6.10 Explanations
-Templates in `app/fusion/explain.py`: **EN** + **BN** (Bangla script, the PDF §8 alert style) + optional **Banglish** (recommended in PDF §6). They are filled **only** from `evidence`, `caveats` and `next_step`; every number in the text comes from a field. No LLM in v1. Each case exposes `alert_en`, `alert_bn`, `alert_banglish`.
+Templates in `app/fusion/explain.py`. They are filled **only** from `evidence`, `caveats` and `next_step`; every number in the text comes from a field. No LLM in v1.
+
+| Field | Rule |
+|-------|------|
+| `alert_en` | **required**, always a string |
+| `alert_bn` | **required**, always a string (Bangla script, PDF §8 alert style) |
+| `alert_banglish` | **recommended** (PDF §6). Always present in the contract as `str \| None`; `null` only if cut (PLAN.md §7 #4). The UI hides the Banglish toggle when it is `null`. |
 
 ---
 
@@ -606,7 +614,7 @@ pytest==8.*
 | `make logs` | `docker compose logs -f app` |
 | `make reset` | `docker compose exec app python -m app.cli reset` |
 | `make replay-a` … `make replay-e` | `docker compose exec app python -m app.cli replay <x>` |
-| `make invalid` | ingest `/data_pack/samples/invalid_ingest.csv` |
+| `make invalid` | `docker compose exec app python -m app.cli ingest /data_pack/samples/invalid_ingest.csv` (the CLI uploads the file to `POST /api/v1/ingest/upload`) |
 | `make test` | `docker compose exec app pytest -q` |
 | `make loadtest` | `docker compose --profile test run --rm loadtest` |
 | `make observe` | `docker compose --profile observe up -d` |
@@ -628,7 +636,7 @@ pytest==8.*
 - The files are **committed**. The script is only for refreshing them. The app never references a CDN.
 - **MapLibre offline style:** inline style object with `sources: {}` + a `background` layer only. DMA polygons/points are added as GeoJSON sources at runtime. **No `glyphs` / symbol layers**: DMA labels are HTML markers (`maplibregl.Marker`), so no font PBFs are needed.
 - **Host OS:** the Makefile is POSIX (Linux, macOS, or WSL2 on Windows). On plain Windows, use the raw commands from README in PowerShell, generating the token with `python -c "import secrets;print(secrets.token_hex(16))"`. `.gitattributes` sets `* text=auto eol=lf` (plus `*.sh`, `Makefile`, `*.py` as `eol=lf`) so Windows checkouts don't break scripts in the Linux container.
-- Clean-machine prerequisites: **Docker with Compose v2**. `make` is optional: README lists the raw commands (`cp .env.example .env`, edit the tokens, `docker compose up -d --build`). `make env` uses `openssl rand`, falling back to `/dev/urandom`.
+- Clean-machine prerequisites: **Docker with Compose v2**. `make` is optional: README lists the raw commands (`cp .env.example .env`, edit the tokens, `docker compose up -d --build`). `make env` generates tokens with the chain in §14.2 (`openssl` → `python3 secrets` → `od` on `/dev/urandom`).
 - The build needs internet once; keep `docker save neurahack-app:v1 > neurahack-app.tar` as a backup.
 
 ---
@@ -638,26 +646,28 @@ pytest==8.*
 ```
 neurahack/
 ├─ Dockerfile  docker-compose.yml  .dockerignore  .gitattributes  .env.example  Makefile  requirements.txt
-├─ README.md  CONTEXT.md  DESIGN.md  ARCHITECTURE.md  AGENTS.md
+├─ README.md  CONTEXT.md  DESIGN.md  ARCHITECTURE.md  AGENTS.md  PLAN.md  TASKS.md
 ├─ Data_Pack/Data_Pack/...            (given; mounted read-only)
 ├─ app/
-│  ├─ main.py  config.py  clock.py  logging.py  metrics.py  cli.py
+│  ├─ main.py  config.py  clock.py  state.py  logging.py  metrics.py  cli.py
+│  ├─ contracts.py                   (shared Pydantic models, PLAN.md §3.3)
+│  ├─ engine.py                      (recompute orchestrator + in-memory snapshot)
 │  ├─ db/{schema.sql, conn.py}
-│  ├─ ingest/{detect.py, normalize.py, validate.py, upsert.py, loaders.py, scenarios.py}
+│  ├─ ingest/{__init__.py, detect.py, normalize.py, validate.py, upsert.py, loaders.py, seed.py, scenarios.py}
 │  ├─ gen/baseline.py
 │  ├─ obs/view.py                    (newest observation + effective flags + baseline window)
 │  ├─ nlp/{normalize.py, banglish.py, gazetteer.py}
 │  ├─ roles/{base.py, temporal.py, hydraulic.py, reports.py, impact.py}
 │  ├─ fusion/{config.py, policy.py, ranker.py, crews.py, fallback.py, explain.py}
 │  ├─ cases/{service.py, states.py, wo_sync.py}
-│  └─ routes/{queue.py, dma.py, ingest.py, scenarios.py, clock.py, cases.py, system.py, admin.py}
+│  └─ routes/{queue.py, dma.py, map.py, ingest.py, scenarios.py, clock.py, cases.py, system.py, admin.py}
 ├─ web/
 │  ├─ index.html  ingest.html  ops.html
 │  ├─ css/{tokens.css, app.css}
 │  ├─ js/{api.js, command.js, ingest.js, ops.js, map.js}
 │  └─ vendor/{alpine.min.js, maplibre-gl.js, maplibre-gl.css, fonts/, SOURCES.md}
 ├─ scripts/vendor_assets.sh
-├─ tests/{test_ingest.py, test_observation.py, test_scenarios.py, test_fusion.py, test_cases.py}
+├─ tests/{conftest.py, test_ingest.py, test_observation.py, test_scenarios.py, test_fusion.py, test_cases.py, test_api.py, fixtures/}
 ├─ eval/{eval_ground_truth.py, eval_holdout.py, calibration.py}
 ├─ loadtest/{run.py, results/}
 ├─ ops/{prometheus.yml, grafana/provisioning/...}
@@ -698,7 +708,7 @@ Every scenario test starts from `reset`.
 | **C** | GUL-014 ≤ 0.5, MDP-007 ≤ 0.35, `evidence_frozen_at` = last_live_at, metric `ts` unchanged, temporal factor `degraded` |
 | **B→C and C→B** | `canonical_snapshot()` hashes are equal, and both properties hold |
 | **E** | CASE-WO-8831 closed via `system:wo_sync`, owner preserved, resolution in audit, GUL-014 rank drops; re-replay adds no audit row |
-| D | MDP-007 `multi_cause` |
+| D | MDP-007 newest = 12-03 → `multi_cause` (new pattern vs. the fresh state); after the 12-02 row alone it is still not multi-cause |
 | F6 / fallback | disable a role → confidence × 0.8 + caveat; disable intel → `mode=fallback`, all review |
 | no auto-dispatch | no `auto_dispatch` key anywhere in the API output |
 
@@ -709,7 +719,9 @@ Every scenario test starts from `reset`.
 
 ---
 
-## 17. Build order (7-hour final, 4 people)
+## 17. Build order
+
+The team is **two people**. The authoritative plan, file ownership, interfaces and sync points are in [`PLAN.md`](PLAN.md); task status is in [`TASKS.md`](TASKS.md). The table below is kept only as the original 4-way breakdown of the work and maps onto the two tracks (A = Ingest + Intelligence + Fusion, B = API/cases + Web + DevOps).
 
 | Hour | A: Ingest + data | B: Intelligence | C: Fusion + API + cases | D: Web + DevOps |
 |------|------------------|-----------------|-------------------------|-----------------|
