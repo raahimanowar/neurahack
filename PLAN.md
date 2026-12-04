@@ -7,10 +7,10 @@ Task-level detail: [`TASKS.md`](TASKS.md). Requirements: [`CONTEXT.md`](CONTEXT.
 
 ## 1. Team and tracks
 
-| Track | Owner (GitHub) | Agent name | Owns | Rubric weight it carries |
+| Track | Owner (GitHub) | Agent · branch | Owns | Rubric weight it carries |
 |-------|----------------|------------|------|--------------------------|
-| **A · Data and Intelligence** | `j-ami-l` | Agent A | ingest, seed/reset, baseline, scenario replays, observation view, NLP, 4 roles, fusion + `config.py`, ranker + crews, fallback, explanations, recompute engine, data/fusion/scenario tests, eval + calibration, DATA_NOTE | Intelligence + fusion (25), Data ingest + scenarios (15) |
-| **B · Platform and Experience** | `raahimanowar` | Agent B | repo/Docker/Makefile, app shell (main, clock, logging, metrics, state), cases + audit + WO sync, all API routes, CLI (HTTP client), web UI (3 pages + map), load test, observability, README / RESPONSIBLE_DESIGN / DEMO_SCRIPT / LOADTEST | Operator app + cases (20), Resilience (15), Deploy + observability (15), Docs (10) |
+| **A · Data and Intelligence** | `j-ami-l` | Agent A · `track-a` | ingest, seed/reset, baseline, scenario replays, observation view, NLP, 4 roles, fusion + `config.py`, ranker + crews, fallback, explanations, recompute engine, data/fusion/scenario tests, eval + calibration, DATA_NOTE | Intelligence + fusion (25), Data ingest + scenarios (15) |
+| **B · Platform and Experience** | `raahimanowar` | Agent B · `track-b` | repo/Docker/Makefile, app shell (main, clock, logging, metrics, state), cases + audit + WO sync, all API routes, CLI (HTTP client), web UI (3 pages + map), load test, observability, README / RESPONSIBLE_DESIGN / DEMO_SCRIPT / LOADTEST | Operator app + cases (20), Resilience (15), Deploy + observability (15), Docs (10) |
 
 Both tracks share **resilience** (A builds fallback and F5/F6; B builds toggles, banners and the Ops page) and **the demo** (rehearsed together).
 
@@ -98,7 +98,7 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 | **P3 Harden** | 4:30–6:00 | scenario + fusion + ingest tests, **measure** calibration + dedup (update config + ARCH §6.6 together if they differ), eval (ground truth, holdout), DATA_NOTE | test_cases/test_api, load test + LOADTEST.md, Prometheus/Grafana profile, README, RESPONSIBLE_DESIGN, DEMO_SCRIPT, architecture.png | **S3** |
 | **P4 Ship** | 6:00–7:00 | **Both:** clean-machine `make up`, `make test`, rehearse flows 1 and 2, B, C, B+C, resilience toggles, fix only bugs | | **Demo-ready** |
 
-### Sync points (both stop, merge to `main`, check together, ~10 min each)
+### Sync points (both stop, integrate `track-a` and `track-b` into `main` per §5.3, check together on `main`, ~10 min each)
 
 | Sync | Gate (all must be true) |
 |------|-------------------------|
@@ -111,19 +111,89 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 
 ---
 
-## 5. Git workflow
+## 5. Git workflow: one branch per person, merged into `main`
 
-- `main` always builds. Never push broken `make up` to `main`.
-- Branches: `a/<task-id>-<slug>` (e.g. `a/A-12-temporal-role`) and `b/<task-id>-<slug>`.
-- **One branch per task.** Merge only after the human approves that task (§6.3): rebase on `main`, run `make test`, then fast-forward merge. At sync points, both owners confirm `main` contains all approved tasks.
-- Commit messages: `<task-id>: <what>` (e.g. `A-13: pin report dedup to 6 unique on Scenario B`). Agents add the co-author line their tool requires.
+Repo: `raahimanowar/neurahack`. **One agent per person, one long-lived branch per person.** All of a person's tasks are done on their branch; `main` only receives integration merges.
+
+| Branch | Owner | Holds |
+|--------|-------|-------|
+| `track-a` | `j-ami-l` (Agent A) | every A task, A's feature test-round reports |
+| `track-b` | `raahimanowar` (Agent B) | every B task, B's feature test-round reports |
+| `main` | both | integrated, always-building code; only changes via `track-a → main` / `track-b → main` PRs |
+
+### 5.1 Setup (done by the agent at the start of every session)
+The branches are **not** created in advance. Each agent sets up its own branch when it starts:
+```bash
+git fetch origin
+# if origin/track-a exists → use it
+git switch track-a 2>/dev/null || git switch -c track-a --track origin/track-a 2>/dev/null \
+  || { git switch main && git pull && git switch -c track-a && git push -u origin track-a; }   # first time only
+git pull                                   # make sure the local branch is current
+```
+Agent B does the same with `track-b`. Before the first task the agent confirms with `git branch --show-current` and reports the branch in its first message. If the working tree has uncommitted changes, it stops and asks the human before switching.
+
+### 5.2 Per task (on your own branch; maps onto the review loop in §6.3)
+```bash
+git switch track-a && git pull                      # stay on your branch
+git rev-parse --short HEAD                          # note the task's base commit for the review range
+# first commit marks the task [~] in TASKS.md, then small commits "<task-id>: <what>"
+git commit -m "A-07: reject invalid rows with reason codes"
+# test round T1–T4 (§6.3), all PASS → mark [r], post the handoff report → STOP
+# human reviews the range:  git log --stat <base>..HEAD   /   git diff <base>..HEAD
+# on approval: commit "TASKS: A-07 approved" with [x] <last task commit hash>, then
+git push                                            # push after every approved task (backup + visibility)
+```
+- Never start the next task while one is `[r]`.
+- Feedback → more commits on the same branch, the full test round again, a new report with the updated range.
+
+### 5.3 Integration merges into `main`
+**When:**
+- at every sync point (S0, S1, S2, S3), and
+- early, when a task the other track depends on is approved (**interface merges**). Known early ones:
+
+  | Approved task | Unblocks | Who merges |
+  |---------------|----------|------------|
+  | B-02 (clock, state, logging) | A-11, A-19 | B, at S0 |
+  | B-05 (`seed_cases`, `sync_work_order`) | A-10, A-21 | B, as soon as it's approved |
+  | A-04 (`ingest_file`) | B-08 | A, as soon as it's approved |
+  | A-12 (real engine/snapshot) | B-06, B-07 with real data | A, as soon as it's approved |
+  | A-19 (fallback + toggles in engine) | B-10, B-15 | A |
+  | A-21 (scenario replays) | B-11, B-13 | A |
+
+**How (the person integrating):**
+```bash
+git switch track-a && git fetch origin
+git merge origin/main                 # 1. bring in the other track's integrated work first
+#    resolve conflicts (only shared files should conflict: see 5.4), then:
+make up && make test                  # 2. must be green on the merged result
+git push
+gh pr create --base main --head track-a --title "Integrate track-a: A-01..A-04 (S0)" \
+  --body "<approved tasks + feature test rounds included + any contract changes>"
+#    3. the OTHER person reviews the PR (shared files, contracts, PLAN §3 interfaces) and approves
+gh pr merge <n> --merge               # 4. merge commit (keeps per-task commits; no squash, no rebase)
+```
+**Then the other person** pulls it into their branch right away: `git switch track-b && git fetch origin && git merge origin/main && make test`.
+
+**Rules**
+- Only **approved** tasks (`[x]`) go into `main`. If a task on your branch is still `[r]` or `[~]`, finish or approve it before integrating.
+- `main` always builds: never merge a PR whose merged result isn't green on `make up` + `make test`.
+- **Never rebase or force-push `track-a` / `track-b`**: they're shared on the remote. Use `git merge origin/main`.
+- At a sync point, the order is A merges first, B merges `main` in and then merges, A pulls `main` again. Then both are on the same code for the gate check.
+- Ship (P4): after S3 both branches are merged; P4 fixes are small commits on your own branch plus one final integration each. The last integration is tagged `v1.0` on `main`.
+
+### 5.4 Keeping merges painless
+- File ownership (§2) keeps the tracks apart, so conflicts can only appear in **shared files**:
+  - `app/contracts.py`, `tests/conftest.py`, the shared docs
+  - `TASKS.md`: each person edits only their own rows, so git usually auto-merges. For the shared append-only sections ("Requests to …", "Contract log", "Decisions"), keep both sides' lines when resolving.
 - **Contract change rule:** a change to `app/contracts.py`, `schema.sql`, any §3 signature, or the shared docs needs:
-  1. a commit titled `CONTRACT: ...`
-  2. a one-line note in TASKS.md §"Contract log"
-  3. a message to the other person before merging
+  1. a commit titled `CONTRACT: ...` on your branch
+  2. a one-line note in TASKS.md "Contract log"
+  3. a message to the other person, and an **integration merge soon after**, so the other side codes against it
 
   Additive optional fields are allowed between syncs; renames and removals wait for the next sync.
+- Commit messages: `<task-id>: <what>` (e.g. `A-13: pin report dedup to 6 unique on Scenario B`), `TASKS: <task-id> approved`, `CONTRACT: …`. Agents add the co-author line their tool requires.
 - Never commit `.env` or `*.db`. `loadtest/results/` is git-ignored; the final run is committed once with `git add -f loadtest/results/results.json` (B-16), and its table goes into `docs/LOADTEST.md`.
+- Suggested GitHub setting (repo owner `raahimanowar`): protect `main` (require a pull request; block force pushes).
 
 ---
 
@@ -132,17 +202,17 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 ### 6.1 Start-of-session prompt (paste into your agent)
 
 **Agent A (`j-ami-l`):**
-> You are Agent A (Data and Intelligence). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `A-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to A. Code against the interfaces in PLAN.md §3. Follow the task loop in PLAN.md §6.3 exactly: one task at a time; mark it `[~]`; implement it with its tests; run its Check; mark it `[r]`; post the handoff report; then **stop and wait for my approval**. Only after I say "approve" do you merge, mark `[x]` with the hash, and start the next task. Don't edit B's files. If you need a change there, write it under "Requests to B" in TASKS.md. Also stop at every sync point.
+> You are Agent A (Data and Intelligence). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `A-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to A. Code against the interfaces in PLAN.md §3. Follow the task loop in PLAN.md §6.3 exactly: one task at a time; mark it `[~]`; implement it with its tests; run its Check; mark it `[r]`; post the handoff report; then **stop and wait for my approval**. At the start of the session, set up and switch to the `track-a` branch yourself as in PLAN.md §5.1 (create it from the latest `main` and push it if it doesn't exist yet). Work only on `track-a` (never `main`). Only after I say "approve" do you commit `TASKS: <ID> approved` with `[x]` + the hash, push `track-a`, and start the next task. Integration merges into `main` happen only when I ask (PLAN.md §5.3). Don't edit B's files. If you need a change there, write it under "Requests to B" in TASKS.md. Also stop at every sync point.
 
 **Agent B (`raahimanowar`):**
-> You are Agent B (Platform and Experience). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `B-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to B. Code against the interfaces in PLAN.md §3, using the fixtures until A's implementation lands. Follow the task loop in PLAN.md §6.3 exactly: one task at a time; mark it `[~]`; implement it with its tests; run its Check; mark it `[r]`; post the handoff report; then **stop and wait for my approval**. Only after I say "approve" do you merge, mark `[x]` with the hash, and start the next task. Don't edit A's files. If you need a change there, write it under "Requests to A" in TASKS.md. Also stop at every sync point.
+> You are Agent B (Platform and Experience). Read AGENTS.md, PLAN.md, TASKS.md, CONTEXT.md, ARCHITECTURE.md and DESIGN.md first. Work only on tasks with IDs `B-xx` in TASKS.md, in the order given, and only in the paths PLAN.md §2 assigns to B. Code against the interfaces in PLAN.md §3, using the fixtures until A's implementation lands. Follow the task loop in PLAN.md §6.3 exactly: one task at a time; mark it `[~]`; implement it with its tests; run its Check; mark it `[r]`; post the handoff report; then **stop and wait for my approval**. At the start of the session, set up and switch to the `track-b` branch yourself as in PLAN.md §5.1 (create it from the latest `main` and push it if it doesn't exist yet). Work only on `track-b` (never `main`). Only after I say "approve" do you commit `TASKS: <ID> approved` with `[x]` + the hash, push `track-b`, and start the next task. Integration merges into `main` happen only when I ask (PLAN.md §5.3). Don't edit A's files. If you need a change there, write it under "Requests to A" in TASKS.md. Also stop at every sync point.
 
 ### 6.2 Rules for both agents
 - One task at a time, following the review loop in §6.3. A task is ready for review only when its **Accept** line in TASKS.md passes and its tests are written. If you can't run the check, mark it `[!]` with the reason.
 - Status markers: `[ ]` todo · `[~]` in progress · `[r]` ready for review (waiting for the human) · `[x]` approved + merged (with hash) · `[!]` blocked (say why and on what).
-- Only the human's approval in chat turns `[r]` into `[x]`.
+- Only the human's approval in chat turns `[r]` into `[x]`. `[x]` means approved on the track branch; it reaches `main` at the next integration merge (§5.3).
 - Edit only your own rows in TASKS.md, plus appending to "Requests to …", "Contract log" and "Decisions".
-- `git pull --rebase` before editing TASKS.md, and commit TASKS.md changes on their own (`TASKS: A-12 done`) to keep conflicts trivial.
+- Work only on your own track branch; never commit to `main` or to the other track's branch. Edit only your own TASKS.md rows (plus appending to the shared sections), so integration merges stay conflict-free.
 - Never change thresholds, weights or rule numbers outside `app/fusion/config.py` + ARCHITECTURE.md §6 (A only; tell B if UI text depends on it).
 - Never introduce banned wording (AGENTS.md §1).
 - ARCHITECTURE.md §6.6 numbers (calibration, dedup 6/5/4, MDP demand +9/+10/+17%) are **expected until measured**. A measures them in A-13/A-14/A-24; a difference means updating `config.py` + ARCH §6.6 in one commit, a Decisions entry, and telling B if UI text or fixtures depend on it.
@@ -153,16 +223,17 @@ Times are hours from the start of the 7-hour final. If we pre-build before the e
 Agents work **one task (one feature increment) at a time** and stop after each one. Nothing moves forward without the human owner's approval.
 
 ```
-pick next task (deps done) → mark [~] → branch a|b/<ID>-<slug>
+pick next task (deps done, incl. other-track deps merged into main and pulled) → on your track branch, note base commit → mark [~]
    → BUILD: implement + write that task's tests
    → TEST ROUND (agent): T1 task tests · T2 full regression · T3 Check on the live app · T4 negative case
         any FAIL → fix and rerun the whole round (never report a red round as ready)
    → mark [r] + post the handoff report with the test-round table → STOP and wait
 HUMAN REVIEW (≤ 5 min): re-run the "Check" line yourself + review checklist
-   ├─ "approve"  → agent rebases on main, reruns T2, merges, marks [x] <hash>
+   ├─ "approve"  → agent commits "TASKS: <ID> approved" with [x] <hash>, pushes the track branch
    │               → if this was the feature's last task: FEATURE TEST ROUND (§6.4) → human sign-off
    │               → next task
-   └─ feedback   → agent marks [~], fixes only what was asked, reruns the full test round, re-posts → STOP
+   └─ feedback   → agent marks [~], adds fix commits on the same branch, reruns the full test round, re-posts → STOP
+   (integration into main happens separately: §5.3)
 ```
 
 **Task test round (T1–T4)**, run by the agent before every `[r]`:
@@ -186,7 +257,7 @@ HUMAN REVIEW (≤ 5 min): re-run the "Check" line yourself + review checklist
 **Handoff report** (the agent posts this in chat and copies the summary line into the task's `Review:` note in TASKS.md). The test-round table is mandatory:
 ```
 ## <ID> ready for review — <title>
-Branch: <branch> · Commits: <short hashes>
+Branch: track-a|track-b · Review range: <base>..<head> · Commits: <short hashes>
 What changed: <2–4 bullets, feature level>
 Files: <list; confirm all are inside my PLAN §2 paths>
 Test round:
@@ -203,7 +274,7 @@ Next task if approved: <ID> (deps: ok | waiting on <ID>)
 
 **Reviewer checklist** (the human ticks it mentally on every review):
 1. The test round is all PASS, the Accept line is satisfied, and **your own re-run of the Check** matches the report
-2. Only the agent's own files changed (`git diff --stat main...<branch>`)
+2. Only the agent's own files changed (`git diff --stat <base>..HEAD`)
 3. No magic numbers outside `config.py`; no `ground_truth_tag` in roles/fusion; no `auto_dispatch`
 4. Safe wording only; no secrets; no CDN links; no new dependency without a request
 5. Docs updated if behavior or a number changed (ARCH §6.6, DATA_NOTE, DESIGN)
@@ -216,7 +287,7 @@ Tasks are grouped into **features** (TASKS.md "Feature test rounds"). When the l
 1. **E2E check:** the feature's end-to-end check from TASKS.md, run on a fresh stack (`make clean && make up`).
 2. **Regression across features:** `make test` plus the E2E checks of all earlier features of the same track (the quick ones; each is one or two commands).
 3. **Cross-track smoke** (when the other track has merged work): `/health` ready, the queue loads in the UI, and one scenario replay works.
-4. **Report:** write `docs/test-rounds/<feature-id>.md` with the commands, outputs (trimmed), PASS/FAIL per step, any measured values (calibration, dedup, latency), and known gaps. Mark the feature `[r]` in the table.
+4. **Report:** write and commit (on your track branch) `docs/test-rounds/<feature-id>.md` with the commands, outputs (trimmed), PASS/FAIL per step, any measured values (calibration, dedup, latency), and known gaps. Mark the feature `[r]` in the table.
 5. **Human sign-off:** the owner reads the report, re-runs the E2E check, then marks the feature `[x]` (or sends it back). The next feature starts only after sign-off.
 
 The `docs/test-rounds/` reports double as evidence for deliverable #4 ("validation approach") and #8 (resilience).

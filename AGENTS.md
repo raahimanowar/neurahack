@@ -16,7 +16,7 @@ Instructions for coding agents working in this repository.
 Before reading code, planning, or making any change:
 
 1. Read `CONTEXT.md`, `ARCHITECTURE.md`, `DESIGN.md`, `PLAN.md` and `TASKS.md` in full.
-   - Identify whether you are **Agent A** or **Agent B** (ask if unclear). Work only on your track's tasks and only in the paths PLAN.md §2 assigns to you. Code against the interfaces in PLAN.md §3.
+   - Identify whether you are **Agent A** (branch `track-a`) or **Agent B** (branch `track-b`) (ask if unclear). One agent per person. At session start, set up your track branch yourself (PLAN.md §5.1: switch to it, or create it from the latest `main` and push it if it doesn't exist; stop and ask if the working tree is dirty). Work and commit **only on your track branch**; never commit to `main` or the other branch. Integration into `main` happens only through the `track-x → main` PRs in PLAN.md §5.3, when your human asks. Work only on your track's tasks and only in the paths PLAN.md §2 assigns to you. Code against the interfaces in PLAN.md §3.
    - Mark task status in TASKS.md (`[~]` → `[x]` + commit hash, or `[!]` + reason). Edit only your own rows.
 2. Align every decision with them: architecture, naming, stack, UI, wording and scope.
 3. If a file is missing or doesn't cover the task: **ask the user**. Don't invent requirements.
@@ -153,7 +153,7 @@ Before reading code, planning, or making any change:
   - T3 the task's **Check (human)** line on the live app
   - T4 one negative case
 - Only an all-PASS round may be marked `[r]`. Post the handoff report with the test-round table, then **stop and wait** for the human owner's approval in chat. Never start the next task while one is `[r]`.
-- On approval: rebase, rerun T2, merge, mark `[x] <hash>`. On feedback: back to `[~]`, fix only what was asked, run the full round again.
+- On approval: commit `TASKS: <ID> approved` with `[x] <hash>` on your track branch and push it. Don't merge into `main` unless your human asks for an integration merge (PLAN.md §5.3: merge `origin/main` in first, `make up` + `make test` green, PR, the other person reviews, merge commit). On feedback: back to `[~]`, fix only what was asked, run the full round again.
 - When a feature's last task is approved, run its **feature test round**: E2E check on a fresh stack, cross-feature regression, cross-track smoke, report in `docs/test-rounds/<feature>.md`. Then wait for the owner's sign-off before starting the next feature.
 - Never claim a check passed that you didn't run. Mark it `SKIP (<reason>)` and let the human decide.
 
@@ -202,5 +202,5 @@ If you can't run a check, say so explicitly. Never claim it passed.
   - new log event or metric → `docs/OBSERVABILITY.md`
   - every deliverable in CONTEXT.md §13.1 must stay a committed artifact
 - Keep LF line endings (`.gitattributes`); the Makefile is POSIX (use WSL2 on Windows).
-- Branches `a/<task-id>-<slug>` / `b/<task-id>-<slug>`; commit messages `<task-id>: <what>`; stop at every sync point (PLAN.md §4).
+- Branches: `track-a` (A) / `track-b` (B), long-lived. **Never rebase or force-push them**; bring in other work with `git merge origin/main`. Commit messages `<task-id>: <what>`, `TASKS: <ID> approved`, `CONTRACT: …`. Stop at every sync point (PLAN.md §4).
 - Commit with clear messages. **Push only when the user asks.** Never commit `.env` or DB files. Load-test results are git-ignored except the final `loadtest/results/results.json`, committed once with `git add -f` (B-16).

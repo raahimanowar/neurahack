@@ -2,9 +2,11 @@
 
 Owners: **A = `j-ami-l`** (Data and Intelligence) · **B = `raahimanowar`** (Platform and Experience). Plan and rules: [`PLAN.md`](PLAN.md).
 
-**Status:** `[ ]` todo · `[~]` in progress · `[r]` ready for review (agent stopped, waiting for the human) · `[x]` approved by the human + merged (add the short commit hash) · `[!]` blocked (add the reason)
+**Status:** `[ ]` todo · `[~]` in progress · `[r]` ready for review (agent stopped, waiting for the human) · `[x]` approved by the human (add the short commit hash; it reaches `main` at the next integration merge) · `[!]` blocked (add the reason)
 
-**Task loop (PLAN.md §6.3):** one task at a time → build + its tests → **test round T1–T4** (task tests, full regression, live Check, negative case; all PASS) → mark `[r]` + handoff report → **stop** → human re-runs the Check and approves → merge, `[x] <hash>` → next task. Feedback → back to `[~]` and a full new test round.
+**Branches (PLAN.md §5):** A works only on **`track-a`** (`j-ami-l`), B only on **`track-b`** (`raahimanowar`). One agent each. Nobody commits to `main`; it changes only through `track-x → main` integration PRs at sync points and the early interface merges listed in PLAN.md §5.3. A dependency on the other track counts as met only when that task is merged into `main` **and** you've pulled `main` into your branch.
+
+**Task loop (PLAN.md §6.3):** one task at a time on your track branch → build + its tests → **test round T1–T4** (task tests, full regression, live Check, negative case; all PASS) → mark `[r]` + handoff report with the review range `<base>..<head>` → **stop** → human re-runs the Check and approves → commit `TASKS: <ID> approved` with `[x] <hash>`, push the track branch → next task. Feedback → back to `[~]`, fix commits on the same branch, a full new test round.
 **Feature test round (PLAN.md §6.4):** after a feature's last task is approved → E2E check on a fresh stack + cross-feature regression + report in `docs/test-rounds/<feature>.md` → human sign-off → next feature.
 - **Check (human)** is what the owner runs or looks at during review (≤ 5 min). The agent runs it first and pastes the result in the handoff report.
 - **Review:** the agent writes the one-line handoff summary when moving to `[r]`; the human (or agent, on the human's word) appends `approved <date>` or `changes: …`.
@@ -16,10 +18,10 @@ Owners: **A = `j-ami-l`** (Data and Intelligence) · **B = `raahimanowar`** (Pla
 
 ## Sync gates (both)
 
-- [ ] **S0** (0:45) · features F-A1, F-B1 signed off · `make up` + `/health` · contracts + schema reviewed and merged · fixtures render in the Command shell · vendor assets committed
-- [ ] **S1** (2:30) · features F-A2, F-A3, F-A4, F-B2, F-B3 signed off · real seed on boot · real snapshot in the UI (fixture flag off) · invalid upload → 6 rejects · 4 seed cases listed
-- [ ] **S2** (4:30) · features F-A5, F-A6, F-B4, F-B5, F-B6 signed off · B and C from UI + CLI match DES §6 · fallback + role-down toggles from Ops · E closes CASE-WO-8831 · 4 roles in factor bars
-- [ ] **S3** (6:00) · features F-A7, F-B7 signed off · feature freeze · `make test` green · load-test results committed · docs drafted · flows 1 and 2 run
+- [ ] **S0** (0:45) · `track-a` + `track-b` integrated into `main` · features F-A1, F-B1 signed off · `make up` + `/health` · contracts + schema reviewed and merged · fixtures render in the Command shell · vendor assets committed
+- [ ] **S1** (2:30) · both tracks integrated into `main` · features F-A2, F-A3, F-A4, F-B2, F-B3 signed off · real seed on boot · real snapshot in the UI (fixture flag off) · invalid upload → 6 rejects · 4 seed cases listed
+- [ ] **S2** (4:30) · both tracks integrated into `main` · features F-A5, F-A6, F-B4, F-B5, F-B6 signed off · B and C from UI + CLI match DES §6 · fallback + role-down toggles from Ops · E closes CASE-WO-8831 · 4 roles in factor bars
+- [ ] **S3** (6:00) · both tracks integrated into `main` · features F-A7, F-B7 signed off · feature freeze · `make test` green · load-test results committed · docs drafted · flows 1 and 2 run
 - [ ] **Demo-ready** (7:00) · PLAN.md §8 checklist all ticked
 
 ---
@@ -310,7 +312,7 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
 - [ ] **J-02** · Rehearse flow 1 (GUL-014) and flow 2 (DHN-003) end to end (A narrates intelligence, B drives the UI)
 - [ ] **J-03** · Rehearse B, C, and B+C after `make reset`; check against DES §6
 - [ ] **J-04** · Resilience demo: invalid upload, role down, fallback, (DB read-only if built)
-- [ ] **J-05** · Final sweep: banned-word grep, `.env`/DB not committed, load-test results + all docs committed, tag `v1.0`
+- [ ] **J-05** · Final integration of both branches into `main`, tag `v1.0` on `main`. Final sweep: banned-word grep, `.env`/DB not committed, load-test results + all docs committed, tag `v1.0`
 
 ---
 
