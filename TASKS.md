@@ -206,11 +206,12 @@ Reports: `docs/test-rounds/F-A1.md` … `F-B7.md` (owner's agent writes, owner s
   - Check (human): `make logs` shows JSON lines · `make test K="redact or clock"`: phone/email masked, clock forward-only
   - Review: T1 PASS (`python -m pytest tests/test_shell.py -q` → 8 passed); T2 PASS (`python -m pytest -q` → 18 passed); T4 PASS (`python -m pytest -q -k "redact or clock"` → 3 passed: PII masked, backwards clock rejected, unknown toggle rejected). T3 SKIP by agent — `make` unavailable and Docker daemon stopped; owner ran the live check on 2026-12-04 and approved.
   - Approved by owner 2026-12-04 · last task commit `83a77c6`
-- [ ] **B-03** · Vendor assets + web shell — `scripts/vendor_assets.sh`, `web/vendor/**`, `web/css/tokens.css`, `app.css`, three page shells, `web/js/api.js`
+- [x] **B-03** · Vendor assets + web shell — `scripts/vendor_assets.sh`, `web/vendor/**`, `web/css/tokens.css`, `app.css`, three page shells, `web/js/api.js`
   - Deps: B-01 · Ref: ARCH §14.4; DES §2, §3, §7
   - Accept: Alpine, MapLibre, Inter, JetBrains Mono, Noto Sans Bengali committed with `SOURCES.md` (versions, sha256, licenses); pages load with no network; Bangla test string renders
   - Check (human): open `/`, `/ingest.html`, `/ops.html` with the network off (DevTools offline) → render fine, Bangla test string correct · `SOURCES.md` lists versions + sha256
-  - Review: —
+  - Review: T1 PASS (`python -m pytest tests/test_web_shell.py -q` → 6 passed); T2 PASS (`python -m pytest -q` → 24 passed); T4 PASS (`python -m pytest -q -k "vendor or shell"` → 14 passed: checksums, no CDN, Bangla string, local paths). T3 SKIP by agent — browser/offline check requires the live container; `make` unavailable and Docker daemon stopped. Static serving was exercised with FastAPI TestClient in T1; owner ran the offline browser check and approved.
+  - Approved by owner 2026-12-04 · single end-of-task commit on `track-b` (see `git log`)
 - [ ] **B-04** · Snapshot fixtures — `tests/fixtures/snapshot_{fresh,b,c,fallback}.json`, `ENGINE_FIXTURE` dev flag
   - Deps: A-02 · Ref: ARCH §6.6, §6.7; PLAN §3.4
   - Accept: fixtures validate against `QueueSnapshot`; the Command shell renders them
